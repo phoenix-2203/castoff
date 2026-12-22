@@ -1,0 +1,90 @@
+export type Verdict =
+  | 'healed'
+  | 'still_broken'
+  | 'not_reproduced'
+  | 'flaky'
+  | 'not_a_workaround'
+  | 'not_fixed_upstream'
+  | 'cannot_test'
+  | 'error';
+
+export interface IssueFacts {
+  /** How the note uses the link. `own_change`: the link is the change that added the workaround. */
+  link: 'workaround' | 'mention' | 'own_change';
+  kind: 'issue' | 'pull_request';
+  state: 'open' | 'closed';
+  /** GitHub's `state_reason`. Null for pull requests and for old issues. */
+  stateReason: string | null;
+  /** Pull requests only. False for issues. */
+  merged: boolean;
+  /** Why a probe cannot run here (browser, other OS, non-npm, disk), or null when it can. */
+  cannotTest: string | null;
+}
+
+/** One entry per run. Null means the run ended without an exit code, such as a timeout. */
+export interface ProbeExitCodes {
+  old: readonly (number | null)[];
+  current: readonly (number | null)[];
+}
+
+export interface Decision {
+  verdict: Verdict;
+  reason: string;
+}
+
+export const RUNS_PER_VERSION = 3;
+
+/** `exitCodes` is null when no probe ran. */
+export function decideVerdict(facts: IssueFacts, exitCodes: ProbeExitCodes | null): Decision {
+  if (facts.link === 'mention') {
+    return { verdict: 'not_a_workaround', reason: 'the note only mentions the link' };
+  }
+  if (facts.link === 'own_change') {
+    return { verdict: 'not_a_workaround', reason: 'the link is the change that added the workaround' };
+  }
+
+  const notFixed = whyNotFixed(facts);
+  if (notFixed !== null) return { verdict: 'not_fixed_upstream', reason: notFixed };
+
+  if (facts.cannotTest !== null) return { verdict: 'cannot_test', reason: facts.cannotTest };
+
+  if (exitCodes === null) return { verdict: 'error', reason: 'the probe was not run' };
+  return compareRuns(exitCodes);
+}
+
+function whyNotFixed(facts: IssueFacts): string | null {
+  if (facts.state === 'open') return 'still open';
+  if (facts.kind === 'pull_request' && !facts.merged) return 'closed without merging';
+  if (facts.stateReason === 'not_planned') return 'closed as not planned';
+  return null;
+}
+
+function compareRuns({ old, current }: ProbeExitCodes): Decision {
+  const summary = `old exited ${describe(old)}, current exited ${describe(current)}`;
+
+  for (const [name, codes] of [['old', old], ['current', current]] as const) {
+    if (codes.length !== RUNS_PER_VERSION) {
+      return {
+        verdict: 'error',
+        reason: `expected ${RUNS_PER_VERSION} runs on the ${name} version, got ${codes.length}`,
+      };
+    }
+    if (!codes.every((code) => code === 0 || code === 1 || code === 2)) {
+      return { verdict: 'error', reason: `a run did not finish with exit 0, 1 or 2: ${summary}` };
+    }
+  }
+
+  if (disagree(old) || disagree(current)) return { verdict: 'flaky', reason: summary };
+  if (old[0] !== 1) return { verdict: 'not_reproduced', reason: summary };
+  if (current[0] === 1) return { verdict: 'still_broken', reason: summary };
+  if (current[0] === 0) return { verdict: 'healed', reason: summary };
+  return { verdict: 'error', reason: `the probe could not tell on the current version: ${summary}` };
+}
+
+function disagree(codes: readonly (number | null)[]): boolean {
+  return codes.some((code) => code !== codes[0]);
+}
+
+function describe(codes: readonly (number | null)[]): string {
+  return codes.map((code) => code ?? 'none').join(', ');
+}
