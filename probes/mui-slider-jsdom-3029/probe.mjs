@@ -1,36 +1,37 @@
-import jsdom from 'jsdom';
+import { JSDOM } from 'jsdom';
 import { couldNotTell, sleep } from './probe-kit.mjs';
 
-const { window } = new jsdom.JSDOM('<!DOCTYPE html><body><button>Hello</button></body>');
+// pretendToBeVisual enables rendering frames, in case the fixup happens in one.
+const { window } = new JSDOM('<!DOCTYPE html><body><button>Hello</button></body>', {
+  pretendToBeVisual: true,
+});
 const { document } = window;
 const button = document.querySelector('button');
-const active = () => document.activeElement?.localName ?? 'null';
+const active = () => document.activeElement?.nodeName ?? 'null';
 
-// Setup: focus() and blur() must work on the button while it is enabled.
-if (document.activeElement !== document.body) couldNotTell(`body is not active at the start: ${active()}`);
+// Setup: focus() and blur() must work while the button is enabled.
+if (document.activeElement !== document.body) couldNotTell(`initially active: ${active()}`);
 button.focus();
-if (document.activeElement !== button) couldNotTell(`focus() did not work: ${active()}`);
+if (document.activeElement !== button) couldNotTell(`active after focus(): ${active()}`);
 button.blur();
-if (document.activeElement !== document.body) couldNotTell(`blur() did not work while enabled: ${active()}`);
+if (document.activeElement !== document.body) couldNotTell(`active after enabled blur(): ${active()}`);
 button.focus();
-if (document.activeElement !== button) couldNotTell(`second focus() did not work: ${active()}`);
+if (document.activeElement !== button) couldNotTell(`active after second focus(): ${active()}`);
 
-// The bug: the focused button becomes disabled.
 button.disabled = true;
-if (!button.hasAttribute('disabled')) couldNotTell('the button did not become disabled');
 await sleep(1500);
 
-const afterDisable = document.activeElement;
-console.log(`active element after disabling: ${active()}`);
+if (!button.matches(':disabled') || !button.isConnected) couldNotTell('the button was not disabled in place');
 
-if (afterDisable === document.body) {
+console.log(`active after disabling the focused button: ${active()}`);
+if (document.activeElement === document.body) {
   console.log('Bug absent: the body became the active element.');
   process.exit(0);
 }
-if (afterDisable !== button) couldNotTell('neither the button nor the body is active');
+if (document.activeElement !== button) couldNotTell('neither the button nor the body is active');
 
 button.blur();
 await sleep(1000);
-console.log(`active element after blur() on the disabled button: ${active()}`);
+console.log(`active after blur() on the disabled button: ${active()}`);
 console.log('Bug present: the disabled button stayed the active element.');
 process.exit(1);
