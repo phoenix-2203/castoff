@@ -77,7 +77,7 @@ test('readSource reads the file and every package.json above it from one commit'
     gh: fakeGh({
       'repos/o/r/commits/HEAD': { sha: 'abc' },
       'repos/o/r/contents/packages/a/src/x%20y.js?ref=abc': 'the code\n',
-      'repos/o/r/contents/packages/a/package.json?ref=abc': '{"dependencies":{"react":"19.0.0"}}',
+      'repos/o/r/contents/packages/a/package.json?ref=abc': '{"dependencies":{"react":"19.0.0"},"peerDependencies":{"react":"*","vue":"^3"}}',
       'repos/o/r/contents/package.json?ref=abc': '{"devDependencies":{"jsdom":"31.0.1"}}',
     }),
   });
@@ -86,7 +86,7 @@ test('readSource reads the file and every package.json above it from one commit'
     commit: 'abc',
     text: 'the code\n',
     manifests: [
-      { path: 'packages/a/package.json', wanted: { react: '19.0.0' } },
+      { path: 'packages/a/package.json', wanted: { react: '19.0.0', vue: '^3' } },
       { path: 'package.json', wanted: { jsdom: '31.0.1' } },
     ],
   });

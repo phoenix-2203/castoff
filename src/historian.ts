@@ -20,7 +20,7 @@ export type LinkedIssue = Pick<IssueFacts, 'kind' | 'state' | 'stateReason' | 'm
 
 export interface Manifest {
   path: string;
-  /** What `dependencies` and `devDependencies` ask for. */
+  /** What `dependencies`, `devDependencies` and `peerDependencies` ask for, in that order. */
   wanted: Record<string, string>;
 }
 
@@ -71,8 +71,9 @@ export async function readSource(note: Note, signal?: AbortSignal): Promise<Sour
     const path = join(dir, 'package.json');
     const json = await readFile(path, true);
     if (json !== null) {
-      const { dependencies, devDependencies } = JSON.parse(json) as Record<string, Record<string, string> | undefined>;
-      manifests.push({ path, wanted: { ...devDependencies, ...dependencies } });
+      const { dependencies, devDependencies, peerDependencies } = JSON.parse(json) as Record<string, Record<string, string> | undefined>;
+      // A peer range is the widest, so it only counts when the project names the package nowhere else.
+      manifests.push({ path, wanted: { ...peerDependencies, ...devDependencies, ...dependencies } });
     }
   }
   return { commit, text, manifests };
