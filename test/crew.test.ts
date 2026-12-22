@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { runCrew } from '../src/crew.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld } from './crew-fakes.ts';
+import { installFakes } from './fakes.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 let temp: string;
@@ -126,6 +127,18 @@ test('a second crew is refused while the first one runs', async () => {
   assert.match(second.output, new RegExp(`another crew is running \\(process ${first.child.pid}\\)`));
   assert.match((await castoff('status')).output, new RegExp(`running \\(process ${first.child.pid}\\)`));
   assert.deepEqual(world.effects(), ['start issue']);
+});
+
+test('a pkill planted in PATH is never run', async () => {
+  const planted = join(temp, 'planted-pkill-ran');
+  installFakes(join(temp, 'world', 'bin'), {
+    pkill: `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(planted)}, '');`,
+  });
+  writeFileSync(join(root, 'one.json'), JSON.stringify([world.note('first')]));
+  const { code, output } = await castoff('run', '--notes', 'one.json');
+  assert.equal(code, 0, output);
+  assert.doesNotMatch(output, /could not check for a Tirion left over/);
+  assert.ok(!existsSync(planted));
 });
 
 test('takes no new note when the disk is nearly full', async () => {

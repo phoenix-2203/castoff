@@ -151,7 +151,7 @@ function freshWorkDir(root: string, say: (line: string) => void): string {
   const dir = join(realpathSync(tmpdir()), `castoff-work-${name}`);
   // Tirion outlives a crew that is killed, and would go on working next to the one that replaces it.
   // We hold the lock, so anything with this folder in its arguments is such a leftover.
-  const { status } = spawnSync('pkill', ['-KILL', '-f', dir]);
+  const { status } = spawnSync('/usr/bin/pkill', ['-KILL', '-f', dir]);
   if (status !== 0 && status !== 1) say('could not check for a Tirion left over from a killed run');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { mode: 0o700 });
