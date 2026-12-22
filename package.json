@@ -1,0 +1,22 @@
+{
+  "name": "castoff",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Proves which workarounds can come off after the bug they point at is fixed.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
