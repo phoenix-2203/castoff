@@ -1,0 +1,104 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Note } from '../src/notes.ts';
+import { fakeGh, installFakes } from './fakes.ts';
+
+export interface FakeWorld {
+  /** A PATH with fake tirion, gh and npm. */
+  path: string;
+  /** What the fakes did, in order: `start <step>` and `done <step>`. */
+  effects(): string[];
+  /** While this file exists, the named step hangs after it starts. */
+  holdFile(step: string): string;
+  note(id: string): Note;
+}
+
+export interface FakeWorldOptions {
+  issue?: object;
+  reading?: object;
+  probe?: string;
+  wanted?: string;
+  /** Fake Tirion fails its first call with this message. */
+  tirionFailsOnce?: string;
+}
+
+const URL = 'https://github.com/dep/buggy/issues/7';
+export const FILE = 'src/slider.test.js';
+export const SOURCE = `one();\n// remove once fixed: ${URL}\nworkaround();\ntwo();\n`;
+
+/**
+ * A world where `buggy` 1.0.0 has a bug, 2.0.0 does not, and one project works around it.
+ * Each fake writes to a side-effect log, named after the step it serves.
+ */
+export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): FakeWorld {
+  mkdirSync(dir, { recursive: true });
+  const effectsFile = join(dir, 'effects.log');
+  const holdFile = (step: string) => join(dir, `hold-${step}`);
+  const reading = { link: 'workaround', packageName: 'buggy', extraPackages: [], bug: 'It breaks.', cannotTest: null, ...options.reading };
+  const probe = options.probe ?? `import buggy from 'buggy';\nconsole.log('broken', buggy.broken);\nprocess.exit(buggy.broken ? 1 : 0);\n`;
+  const issue = {
+    title: 'It breaks',
+    body: 'Badly.',
+    state: 'closed',
+    state_reason: 'completed',
+    closed_at: '2026-02-01T00:00:00Z',
+    ...options.issue,
+  };
+
+  // The note's id is in the prompt or the folder only for some steps, so the log names steps alone.
+  const track = `
+    import fs from 'node:fs';
+    const step = async (name, work) => {
+      fs.appendFileSync(${JSON.stringify(effectsFile)}, 'start ' + name + '\\n');
+      while (fs.existsSync(${JSON.stringify(join(dir, 'hold-'))} + name)) await new Promise((r) => setTimeout(r, 20));
+      await work();
+      fs.appendFileSync(${JSON.stringify(effectsFile)}, 'done ' + name + '\\n');
+    };`;
+
+  const tirion = `${track}
+    const args = process.argv.slice(2);
+    const prompt = fs.readFileSync(0, 'utf8');
+    const failure = ${JSON.stringify(options.tirionFailsOnce ?? null)};
+    const failed = ${JSON.stringify(join(dir, 'failed-once'))};
+    if (failure !== null && !fs.existsSync(failed)) {
+      fs.writeFileSync(failed, '');
+      console.log(JSON.stringify({ error: failure }));
+      process.exit(1);
+    }
+    const say = (text) => fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], text);
+    if (args[args.indexOf('--mode') + 1] === 'ask') {
+      await step('reader', () => say(${JSON.stringify(JSON.stringify(reading))}));
+    } else if (prompt.startsWith('Write one file')) {
+      await step('prover', () => { fs.writeFileSync('probe.mjs', ${JSON.stringify(probe)}); say('Wrote it.'); });
+    } else {
+      await step('remover', () => { fs.writeFileSync(${JSON.stringify(FILE)}, 'one();\\ntwo();\\n'); say('Removed it.'); });
+    }`;
+
+  const time = { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
+  const npm = `${track}
+    if (process.argv[2] === 'view') {
+      await step('versions', () => console.log(${JSON.stringify(JSON.stringify({ time, versions: Object.keys(time) }))}));
+    } else {
+      const { buggy } = JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies;
+      await step('install-' + buggy, () => {
+        fs.mkdirSync('node_modules/buggy', { recursive: true });
+        fs.writeFileSync('node_modules/buggy/index.js', 'exports.broken = ' + (buggy === '1.0.0') + ';');
+      });
+    }`;
+
+  const gh = `${track}
+    if (process.argv[3].includes('/issues/')) await step('issue', () => {});
+    ${fakeGh({
+      'repos/dep/buggy/issues/7': issue,
+      'repos/o/project/commits/HEAD': { sha: 'abc' },
+      [`repos/o/project/contents/${FILE}?ref=abc`]: SOURCE,
+      'repos/o/project/contents/package.json?ref=abc': JSON.stringify({ devDependencies: { buggy: options.wanted ?? '2.0.0' } }),
+    })}`;
+
+  return {
+    path: installFakes(join(dir, 'bin'), { tirion, npm, gh }),
+    effects: () => (existsSync(effectsFile) ? readFileSync(effectsFile, 'utf8').trimEnd().split('\n') : []),
+    holdFile,
+    note: (id) => ({ id, repo: 'o/project', path: FILE, text: 'remove once fixed', url: URL }),
+  };
+}
