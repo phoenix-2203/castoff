@@ -86,6 +86,8 @@ export class Scout {
     const query = this.#queries[this.#state.done]!;
     const { log, waitMs, signal } = this.#options;
     const checked = new Map<string, QueuedNote | string>();
+    // Counted before it starts, so that a search that fails is not done again and again.
+    this.#state.done++;
     const notes = await work({ log, waitMs, signal, about: { role: 'scout' } }, async () => {
       const leads = await this.#search(query);
       const facts = await lookUp(leads, signal);
@@ -96,7 +98,6 @@ export class Scout {
       });
       return this.#take(query, leads, checked);
     });
-    this.#state.done++;
     await saveFile(this.#options.stateFile, JSON.stringify({ ...this.#state, seen: [...this.#seen], texts: [...this.#texts] }));
     return notes;
   }

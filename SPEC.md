@@ -57,11 +57,20 @@ One Omega workflow per note. Outer queue, one note at a time.
 - State lives in `.castoff/` (git-ignored), using Omega's own workflow run store and checkpoints.
 - After `kill -9` at any moment, running the same command again continues from the last saved step.
 - Finished steps are never repeated. Creating a branch, a pull request or a merge first checks whether it already exists.
+- Each run has its own state. A new run does every note again, also those a rehearsal finished. Only a killed run continues from old state, and a rehearsal never continues a real run.
+- `--retry-errors` goes on with the last run and does the notes that ended in `error` again.
 - A lock stops two crews running at once. A lock left by a dead process is taken over.
 
 ## Night log
 
 `runs/<start time>/night.jsonl`: one JSON line per event, with an ISO time, note id, role, event and result. Never edited afterwards. Includes start, resume, every wait and its reason, a heartbeat every 5 minutes, and stop. Waiting time is reported separately from working time.
+
+## The queue
+
+- `castoff scout` fills `notes/queue.json` with `gh search code`, within its limit of 10 searches a minute. The run goes on searching when few notes are left or the model is limited.
+- A real note is a comment in JavaScript or TypeScript that asks to remove something, or names a workaround, and links to a bug in another repo. The bug is closed as completed or merged, and the project gets the package from npm at a version we can name.
+- Forks, archived projects, vendored files and copies of the same note are left out, and there are at most three notes about one bug.
+- The "Known real case" is first. Then come the notes that are most likely testable: the project already has a version with the fix, and the bug needs no browser.
 
 ## The strict clock
 

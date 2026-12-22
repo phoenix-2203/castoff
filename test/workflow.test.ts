@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { NightLog } from '../src/night-log.ts';
 import { openStore } from '../src/state.ts';
-import { runNote, savedResult } from '../src/workflow.ts';
+import { finishLatePull, runNote, savedResult } from '../src/workflow.ts';
 import type { CrewContext } from '../src/workflow.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld, FakeWorldOptions } from './crew-fakes.ts';
@@ -27,7 +27,7 @@ beforeEach(async () => {
     run: 'the-run',
     runDir: join(temp, 'run'),
     workDir,
-    store: openStore(temp),
+    store: openStore(temp, 'the-run', 'n'),
     log: NightLog.start(join(temp, 'runs')),
     waitMs: 10,
     noteMs: 60_000,
@@ -65,8 +65,10 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
     gate: {
       pull: 1,
       url: 'https://github.com/phoenix-2203/castoff/pull/1',
+      commit: 'c1',
       merged: true,
       says: 'merged, after SonarQube and the GitHub checks passed commit c1',
+      isLate: false,
     },
   });
   assert.deepEqual(stepsDone(), [...TO_REMOVER, 'branch', 'pull', 'merge']);
@@ -141,12 +143,23 @@ describe('when SonarQube does not pass the pull request', () => {
   test('a missing or old result leaves it open, without a repair', async () => {
     for (const says of ['NONE', 'OLD'] as const) {
       rmSync(join(temp, 'world'), { recursive: true, force: true });
-      context.store = openStore(join(temp, says));
+      context.store = openStore(temp, says, 'n');
       const outcome = await gated({ sonar: [says] });
       assert.equal(outcome.merged, false);
       assert.equal(outcome.says, 'there was no complete result for commit c1 in time');
       assert.deepEqual(outcome.steps, ['branch', 'pull']);
+      assert.equal(outcome.isLate, true);
     }
+  });
+
+  test('a result that comes late still decides', async () => {
+    const { gate } = await runIn({ sonar: ['NONE'] });
+    assert.deepEqual(await finishLatePull('n', gate!, context.log), gate);
+    writeFileSync(join(temp, 'world', 'sonar-plan.json'), '["OK"]');
+    const late = await finishLatePull('n', gate!, context.log);
+    assert.deepEqual([late.merged, late.isLate], [true, false]);
+    assert.equal(stepsDone().at(-1), 'merge');
+    assert.equal(events().at(-1).event, 'late_result');
   });
 });
 

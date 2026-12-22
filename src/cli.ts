@@ -2,37 +2,100 @@
 import { parseArgs } from 'node:util';
 import { describeClock, readClock } from './clock.ts';
 import { crewStatus, runCrew } from './crew.ts';
+import { nextLocalTime } from './night.ts';
 import { readNotesFile } from './notes.ts';
 import { fillQueue } from './queue.ts';
 import { readRun } from './runs.ts';
 
 const USAGE = `Usage:
   castoff scout [--target <n>] find real notes until notes/queue.json has this many, 300 if not said
-  castoff run --notes <file>   work through the notes, or continue a run that was stopped
-                               (the file must be inside the project folder)
-  castoff status               show each note and its verdict
+  castoff run                  work through the queue and go on finding notes, or continue a run that was killed
+    --notes <file>             work on these notes only (the file must be inside the project folder)
+    --work-hours <n>           take no new note after this much working time in one stretch, 7 if not said
+    --stop-at <hh:mm>          hard limit, in local time
+    --rehearsal                label the run and its pull requests as a rehearsal
+    --retry-errors             go on with the last run and do its notes that ended in error again
+  castoff status               show each note of the last run and its verdict
   castoff clock <run>          work out the strict clock of a run from its night log alone`;
+
+const root = process.cwd();
+const say = console.log;
+
+interface Values {
+  notes?: string | undefined;
+  target?: string | undefined;
+  'work-hours'?: string | undefined;
+  'stop-at'?: string | undefined;
+  rehearsal?: boolean | undefined;
+  'retry-errors'?: boolean | undefined;
+}
+
+interface Command {
+  options: readonly (keyof Values)[];
+  /** How many words follow the command. */
+  words: number;
+  run(values: Values, words: readonly string[]): Promise<void> | void;
+}
+
+const COMMANDS: Record<string, Command> = {
+  scout: {
+    options: ['target'],
+    words: 0,
+    run: ({ target = '300' }) => fillQueue({ root, target: positive('--target', target), say }),
+  },
+  run: {
+    options: ['notes', 'work-hours', 'stop-at', 'rehearsal', 'retry-errors'],
+    words: 0,
+    run: ({ notes, 'work-hours': workHours = '7', 'stop-at': stopAt, rehearsal = false, 'retry-errors': retryErrors = false }) =>
+      runCrew({
+        root,
+        say,
+        ...(notes === undefined ? {} : { notes: readNotesFile(root, notes) }),
+        workHours: positive('--work-hours', workHours),
+        stopAt: stopAt === undefined ? null : nextLocalTime(stopAt, new Date()),
+        rehearsal,
+        retryErrors,
+      }),
+  },
+  status: {
+    options: [],
+    words: 0,
+    run: async () => {
+      for (const line of await crewStatus(root)) say(line);
+    },
+  },
+  clock: {
+    options: [],
+    words: 1,
+    run: (_values, [run]) => {
+      for (const line of describeClock(readClock(readRun(root, run!).lines))) say(line);
+    },
+  },
+};
+
+function positive(name: string, text: string): number {
+  const number = Number(text);
+  if (!(number > 0 && number < Infinity)) throw new Error(`${name} must be a number above 0, not ${text}`);
+  return number;
+}
 
 try {
   const { values, positionals } = parseArgs({
-    options: { notes: { type: 'string' }, target: { type: 'string' } },
+    options: {
+      notes: { type: 'string' },
+      target: { type: 'string' },
+      'work-hours': { type: 'string' },
+      'stop-at': { type: 'string' },
+      rehearsal: { type: 'boolean' },
+      'retry-errors': { type: 'boolean' },
+    },
     allowPositionals: true,
   });
-  const [command, ...rest] = positionals;
-  const root = process.cwd();
-  if (command === 'run' && values.notes !== undefined && rest.length === 0) {
-    await runCrew({ root, notes: readNotesFile(root, values.notes), say: console.log });
-  } else if (command === 'scout' && rest.length === 0) {
-    const target = Number(values.target ?? 300);
-    if (!Number.isInteger(target) || target < 1) throw new Error(`not a number of notes: ${values.target}`);
-    await fillQueue({ root, target, say: console.log });
-  } else if (command === 'clock' && rest.length === 1 && values.notes === undefined) {
-    for (const line of describeClock(readClock(readRun(root, rest[0]!).lines))) console.log(line);
-  } else if (command === 'status' && values.notes === undefined && rest.length === 0) {
-    for (const line of await crewStatus(root)) console.log(line);
-  } else {
-    throw new Error(USAGE);
-  }
+  const [name = '', ...words] = positionals;
+  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name]! : null;
+  const isKnown = (option: string) => command?.options.includes(option as keyof Values) === true;
+  if (command === null || words.length !== command.words || !Object.keys(values).every(isKnown)) throw new Error(USAGE);
+  await command.run(values, words);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

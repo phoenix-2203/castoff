@@ -1,92 +1,255 @@
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
-import { acquireProcessClaim, ProcessClaimBusyError } from '@future-agi/omega-core';
-import type { ProcessClaim } from '@future-agi/omega-core';
-import { NightLog } from './night-log.ts';
+import { statfsSync } from 'node:fs';
+import { basename, dirname, relative } from 'node:path';
+import { HOUR } from './clock.ts';
+import type { NightLog } from './night-log.ts';
+import { describeCrew, freshWorkDir, openNight, readNight, saveNight, stayAwake, takeLock } from './night.ts';
+import type { Night } from './night.ts';
 import type { Note } from './notes.ts';
-import { openStore, stateDir } from './state.ts';
-import { runNote, savedResult, savedRun } from './workflow.ts';
-import type { NoteResult } from './workflow.ts';
+import { addToQueue, openScout, readQueue, saveQueue } from './queue.ts';
+import { readRun } from './runs.ts';
+import type { Scout, ScoutOptions } from './scout.ts';
+import { forgetNote, openStore, prepareState } from './state.ts';
+import { finishLatePull, runNote, savedResult, savedRun } from './workflow.ts';
+import type { CrewContext, NoteResult } from './workflow.ts';
+import { errorText } from './work.ts';
 
 export interface CrewOptions {
   /** The project folder. */
   root: string;
-  notes: readonly Note[];
+  /** The notes to work on. Without them it is the saved queue, and the Scout goes on finding more. */
+  notes?: readonly Note[];
   say: (line: string) => void;
+  /** No new note is taken after this much working time in one stretch. */
+  workHours?: number;
+  /** The hard limit. A note that is in progress then is cut off. */
+  stopAt?: Date | null;
+  rehearsal?: boolean;
+  /** Goes on with the last run, and does its notes that ended in `error` again. */
+  retryErrors?: boolean;
   freeBytes?: () => number;
-}
-
-/** The night that is running, or the last one. */
-interface Night {
-  log: string;
-  notes: string[];
-  stopped: boolean;
+  waitMs?: number;
+  scout?: Pick<ScoutOptions, 'queries' | 'searchEveryMs'>;
 }
 
 const NOTE_MS = 25 * 60_000;
 const WAIT_MS = 5 * 60_000;
-const GATE_POLL_MS = 10_000;
-const GATE_LIMIT_MS = 10 * 60_000;
+const GATE = { pollMs: 10_000, limitMs: 10 * 60_000 };
 const MIN_FREE_BYTES = 4 * 1024 ** 3;
+const DEFAULT_WORK_HOURS = 7;
+/** With fewer notes than this left, the Scout searches beside the work. */
+const NOTES_AHEAD = 30;
 
 /** Works through the notes one at a time. A run that was killed continues from its last saved step. */
-export async function runCrew({ root, notes, say, freeBytes = () => freeDisk(root) }: CrewOptions): Promise<void> {
-  const store = openStore(root);
+export async function runCrew(options: CrewOptions): Promise<void> {
+  const { root, say, rehearsal = false, retryErrors = false, stopAt = null, workHours = DEFAULT_WORK_HOURS } = options;
+  prepareState(root);
   const lock = takeLock(root);
   try {
     const workDir = freshWorkDir(root, say);
-    const log = openLog(root, notes);
+    const { log, night, continued } = openNight(root, {
+      rehearsal,
+      stopAt: stopAt?.toISOString() ?? null,
+      reopen: retryErrors,
+      details: { workHours, notes: options.notes === undefined ? 'queue' : options.notes.length },
+    });
     say(`log: ${relative(root, log.file)}`);
-
-    const counts: Record<string, number> = {};
-    let stopReason = 'all notes done';
-    for (const note of notes) {
-      let result = await savedResult(store, note.id);
-      if (result !== null) {
-        log.write({ noteId: note.id, event: 'already_done', result: result.verdict });
-      } else {
-        const free = freeBytes();
-        if (free < MIN_FREE_BYTES) {
-          stopReason = `less than 4 GB of free disk (${(free / 1024 ** 3).toFixed(1)} GB)`;
-          break;
-        }
-        const resumed = (await savedRun(store, note.id)) !== undefined;
-        log.write({ noteId: note.id, event: resumed ? 'note_resume' : 'note_start' });
-        say(`${note.id}: ${resumed ? 'continuing' : 'started'}`);
-        const runDir = dirname(log.file);
-        const gate = { pollMs: GATE_POLL_MS, limitMs: GATE_LIMIT_MS };
-        const run = basename(runDir);
-        result = await runNote(note, { root, run, runDir, workDir, store, log, waitMs: WAIT_MS, noteMs: NOTE_MS, gate });
-        log.write({ noteId: note.id, event: 'verdict', result: { ...result } });
-      }
-      counts[result.verdict] = (counts[result.verdict] ?? 0) + 1;
-      for (const line of describeResult(note.id, result)) say(line);
-    }
-
-    log.stop({ reason: stopReason, verdicts: counts });
-    saveNight(root, { log: log.file, notes: notes.map(({ id }) => id), stopped: true });
-    say(`stopped: ${stopReason}`);
+    if (continued) say('continuing the last run');
+    stayAwake(log);
+    const reason = await new Crew(options, { log, night, workDir }).work();
+    log.stop({ reason });
+    saveNight(root, { ...night, stopped: true });
+    say(`stopped: ${reason}`);
   } finally {
     lock.release();
   }
 }
 
-/** One or more lines for each note of the last night, and whether a crew is at work. */
+class Crew {
+  readonly #options: CrewOptions;
+  readonly #log: NightLog;
+  readonly #runDir: string;
+  readonly #run: string;
+  readonly #workDir: string;
+  readonly #stopAt: number;
+  readonly #scout: Scout | null;
+  readonly #abort = new AbortController();
+  readonly #finished = new Set<string>();
+  /** Healed notes whose pull request had no complete result yet. */
+  readonly #late = new Map<string, NoteResult>();
+  #queue: Note[];
+  #noteWaits = false;
+  #scouting: Promise<void> | null = null;
+  #lateChecks: Promise<void> = Promise.resolve();
+
+  constructor(options: CrewOptions, { log, night, workDir }: { log: NightLog; night: Night; workDir: string }) {
+    this.#options = options;
+    this.#log = log;
+    this.#runDir = dirname(log.file);
+    this.#run = basename(this.#runDir);
+    this.#workDir = workDir;
+    this.#stopAt = night.stopAt === null ? Infinity : Date.parse(night.stopAt);
+    this.#queue = [...(options.notes ?? readQueue(options.root))];
+    this.#scout = options.notes === undefined ? openScout(options.root, { log, signal: this.#abort.signal, ...options.scout }) : null;
+  }
+
+  /** Returns why it stopped. */
+  async work(): Promise<string> {
+    const timer = setInterval(() => this.#checkHardLimit(), 1000);
+    timer.unref();
+    try {
+      await this.#readEarlierResults();
+      return await this.#workThroughQueue();
+    } finally {
+      clearInterval(timer);
+      // What the Scout still does is no use any more.
+      this.#abort.abort(new Error('the run has ended'));
+      await this.#scouting;
+      this.#checkLatePulls();
+      await this.#lateChecks;
+    }
+  }
+
+  async #workThroughQueue(): Promise<string> {
+    for (;;) {
+      const reason = this.#whyStop();
+      if (reason !== null) return reason;
+      this.#keepScouting();
+      const note = this.#queue.find(({ id }) => !this.#finished.has(id));
+      if (note !== undefined) await this.#workOn(note);
+      else if (this.#scouting !== null) await this.#scouting;
+      else return this.#scout === null ? 'all notes done' : 'all notes done, and every search is done';
+    }
+  }
+
+  #whyStop(): string | null {
+    const { workHours = DEFAULT_WORK_HOURS, root, freeBytes = () => freeDisk(root) } = this.#options;
+    if (Date.now() >= this.#stopAt) return 'the hard limit of --stop-at';
+    if (this.#log.workingMs >= workHours * HOUR) return `${workHours} hours of working time`;
+    const free = freeBytes();
+    if (free < MIN_FREE_BYTES) return `less than 4 GB of free disk (${(free / 1024 ** 3).toFixed(1)} GB)`;
+    return null;
+  }
+
+  #checkHardLimit(): void {
+    if (Date.now() >= this.#stopAt) this.#abort.abort(new Error('the hard limit of --stop-at'));
+  }
+
+  /** Notes this run finished before it was killed are not done again. */
+  async #readEarlierResults(): Promise<void> {
+    const { root, retryErrors = false } = this.#options;
+    for (const { id } of this.#queue) {
+      const result = await savedResult(openStore(root, this.#run, id), id);
+      if (result === null) continue;
+      if (retryErrors && result.verdict === 'error') {
+        forgetNote(root, this.#run, id);
+        this.#log.write({ noteId: id, event: 'retry', result: result.reason });
+        continue;
+      }
+      this.#log.write({ noteId: id, event: 'already_done', result: { ...result } });
+      this.#finish(id, result);
+    }
+  }
+
+  async #workOn(note: Note): Promise<void> {
+    const { root, say } = this.#options;
+    const store = openStore(root, this.#run, note.id);
+    const resumed = (await savedRun(store, note.id)) !== undefined;
+    const { repo, path, url } = note;
+    this.#log.write({ noteId: note.id, event: resumed ? 'note_resume' : 'note_start', result: { repo, path, url } });
+    say(`${note.id}: ${resumed ? 'continuing' : 'started'}`);
+    const result = await runNote(note, this.#contextFor(store));
+    this.#noteWaits = false;
+    if (this.#abort.signal.aborted) {
+      this.#log.write({ noteId: note.id, event: 'cut_off', result: errorText(this.#abort.signal.reason) });
+      return;
+    }
+    this.#log.write({ noteId: note.id, event: 'verdict', result: { ...result } });
+    this.#finish(note.id, result);
+  }
+
+  #contextFor(store: CrewContext['store']): CrewContext {
+    return {
+      root: this.#options.root,
+      run: this.#run,
+      runDir: this.#runDir,
+      workDir: this.#workDir,
+      store,
+      log: this.#log,
+      waitMs: this.#options.waitMs ?? WAIT_MS,
+      noteMs: NOTE_MS,
+      gate: GATE,
+      rehearsal: this.#options.rehearsal ?? false,
+      signal: this.#abort.signal,
+      onWait: (waits) => this.#onWait(waits),
+    };
+  }
+
+  #finish(id: string, result: NoteResult): void {
+    this.#finished.add(id);
+    if (result.gate?.isLate === true) this.#late.set(id, result);
+    for (const line of describeResult(id, result)) this.#options.say(line);
+  }
+
+  /** While a note waits for a limit, there is work that needs no model. */
+  #onWait(waits: boolean): void {
+    this.#noteWaits = waits;
+    if (!waits) return;
+    this.#keepScouting();
+    this.#checkLatePulls();
+  }
+
+  /** Searches beside the work, while a note waits or when few notes are left. */
+  #keepScouting(): void {
+    const scout = this.#scout;
+    if (scout === null || scout.isDone || this.#scouting !== null || this.#abort.signal.aborted) return;
+    const left = this.#queue.length - this.#finished.size;
+    if (!this.#noteWaits && left >= NOTES_AHEAD) return;
+    this.#scouting = this.#search(scout).finally(() => {
+      this.#scouting = null;
+      this.#keepScouting();
+    });
+  }
+
+  async #search(scout: Scout): Promise<void> {
+    try {
+      this.#queue = addToQueue(this.#queue, await scout.next());
+      await saveQueue(this.#options.root, this.#queue);
+    } catch {
+      // The Scout has logged it. The next search goes on without this one.
+    }
+  }
+
+  /** A result that came too late for its note still decides about the pull request. */
+  #checkLatePulls(): void {
+    this.#lateChecks = this.#lateChecks.then(async () => {
+      for (const [id, result] of [...this.#late]) {
+        const gate = await finishLatePull(id, result.gate!, this.#log);
+        if (gate.isLate) continue;
+        this.#late.delete(id);
+        this.#options.say(`${id}: pull request ${gate.url}, ${gate.says}`);
+      }
+    });
+  }
+}
+
+/** What the last run did so far, from its log. */
 export async function crewStatus(root: string): Promise<string[]> {
   const night = readNight(root);
   if (night === null) return ['no crew has run here yet'];
-  const store = openStore(root);
-  const lines = [`crew: ${crewState(root, night)}`, `log: ${relative(root, night.log)}`];
-  for (const id of night.notes) {
-    const result = await savedResult(store, id);
+  const run = basename(dirname(night.log));
+  const lines = [`crew: ${describeCrew(root, night)}`, `log: ${relative(root, night.log)}`];
+  const results = new Map<string, NoteResult | null>();
+  for (const { event, noteId, result } of readRun(root, run).lines) {
+    if (noteId === null) continue;
+    if (event === 'note_start' || event === 'retry') results.set(noteId, null);
+    if (event === 'verdict' || event === 'already_done') results.set(noteId, result as NoteResult);
+  }
+  for (const [id, result] of results) {
     if (result !== null) {
       lines.push(...describeResult(id, result));
       continue;
     }
-    const steps = (await savedRun(store, id))?.run.checkpoints.at(-1)?.nextNodeIds;
+    const steps = (await savedRun(openStore(root, run, id), id))?.run.checkpoints.at(-1)?.nextNodeIds;
     lines.push(`${id}: ${steps === undefined ? 'no step saved yet' : `next step is ${steps.join(', ')}`}`);
   }
   return lines;
@@ -98,70 +261,6 @@ function describeResult(id: string, { verdict, reason, patch, remarks, gate }: N
   if (remarks !== null) lines.push(`  remover: ${remarks.replaceAll('\n', '\n    ')}`);
   if (gate !== null) lines.push(`  pull request: ${gate.url ?? 'none'}, ${gate.says}`);
   return lines;
-}
-
-function lockFile(root: string): string {
-  return join(stateDir(root), 'lock');
-}
-
-/** Omega's claim takes over the lock of a process that is gone, and refuses any other. */
-function takeLock(root: string): ProcessClaim {
-  try {
-    return acquireProcessClaim(lockFile(root));
-  } catch (error) {
-    if (!(error instanceof ProcessClaimBusyError)) throw error;
-    if (error.reason === 'live-owner') throw new Error(`another crew is running (process ${error.owner?.pid})`);
-    throw new Error(`the lock ${error.filePath} cannot be taken over (${error.reason}). Delete it if no crew is running`);
-  }
-}
-
-function crewState(root: string, night: Night): string {
-  if (night.stopped) return 'stopped';
-  try {
-    const { pid } = JSON.parse(readFileSync(lockFile(root), 'utf8')) as { pid: number };
-    process.kill(pid, 0);
-    return `running (process ${pid})`;
-  } catch {
-    return 'was stopped half way, run the same command again to continue';
-  }
-}
-
-/** Starts a log for a new night, or continues the one of a night that was killed. */
-function openLog(root: string, notes: readonly Note[]): NightLog {
-  const last = readNight(root);
-  const log =
-    last !== null && !last.stopped && existsSync(last.log)
-      ? NightLog.resume(last.log)
-      : NightLog.start(join(root, 'runs'));
-  saveNight(root, { log: log.file, notes: notes.map(({ id }) => id), stopped: false });
-  return log;
-}
-
-function nightFile(root: string): string {
-  return join(stateDir(root), 'night.json');
-}
-
-function readNight(root: string): Night | null {
-  return existsSync(nightFile(root)) ? (JSON.parse(readFileSync(nightFile(root), 'utf8')) as Night) : null;
-}
-
-function saveNight(root: string, night: Night): void {
-  const temporary = `${nightFile(root)}.tmp`;
-  writeFileSync(temporary, JSON.stringify(night));
-  renameSync(temporary, nightFile(root));
-}
-
-/** An empty temp folder that is the same for each run, so what a killed crew left behind is found and cleared. */
-function freshWorkDir(root: string, say: (line: string) => void): string {
-  const name = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 12);
-  const dir = join(realpathSync(tmpdir()), `castoff-work-${name}`);
-  // Tirion outlives a crew that is killed, and would go on working next to the one that replaces it.
-  // We hold the lock, so anything with this folder in its arguments is such a leftover.
-  const { status } = spawnSync('/usr/bin/pkill', ['-KILL', '-f', dir]);
-  if (status !== 0 && status !== 1) say('could not check for a Tirion left over from a killed run');
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { mode: 0o700 });
-  return dir;
 }
 
 function freeDisk(root: string): number {

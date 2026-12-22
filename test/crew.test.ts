@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { runCrew } from '../src/crew.ts';
+import type { CrewOptions } from '../src/crew.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld } from './crew-fakes.ts';
 import { installFakes } from './fakes.ts';
@@ -136,17 +137,90 @@ describe('kill -9 after GitHub did it, before the crew could save that', () => {
   }
 });
 
-test('running again after all is done repeats nothing', async () => {
-  assert.equal((await castoff('run', '--notes', 'notes.json')).code, 0);
-  const effects = world.effects();
+test('a new run has its own state, and does the notes again', async () => {
+  assert.equal((await castoff('run', '--notes', 'notes.json', '--rehearsal')).code, 0);
+  assert.match(logs()[0]!, /^rehearsal-/);
+  assert.match(readOwnRepo(join(temp, 'world')).pulls[0]!.title, /^Rehearsal: add probe and patch for first$/);
+
   const again = await castoff('run', '--notes', 'notes.json');
-  assert.match(again.output, /first: healed[\s\S]*second: healed[\s\S]*stopped: all notes done/);
-  assert.deepEqual(world.effects(), effects);
+  assert.match(again.output, /first: healed[\s\S]*main already has this probe and patch[\s\S]*second: healed[\s\S]*stopped: all notes done/);
+  assert.equal(logs().length, 2);
+  assert.equal(done().filter((name) => name === 'prover').length, 4);
+  // The files are the same, so there is nothing to merge again.
+  assert.equal(done().filter((name) => name === 'pull').length, 2);
   const status = (await castoff('status')).output;
   assert.match(status, /^crew: stopped\n/);
   for (const output of [again.output, status]) {
     assert.match(output, /patch: runs\/[^/]+\/probes\/first\/removal\.patch \(the project's own tests were not run\)/);
   }
+});
+
+test('a killed rehearsal is continued by a rehearsal, never by a real run', async () => {
+  writeFileSync(world.holdFile('reader'), '');
+  const { child, finished } = start('run', '--notes', 'notes.json', '--rehearsal');
+  await until('the reader', () => world.effects().includes('start reader'));
+  child.kill('SIGKILL');
+  await finished;
+  rmSync(world.holdFile('reader'));
+
+  const again = await castoff('run', '--notes', 'notes.json', '--rehearsal');
+  assert.match(again.output, /continuing the last run\nfirst: continuing/);
+  assert.equal(logs().length, 1);
+  const real = await castoff('run', '--notes', 'notes.json');
+  assert.doesNotMatch(real.output, /continuing/);
+  assert.equal(logs().length, 2);
+});
+
+test('--retry-errors does only the notes that ended in error again', async () => {
+  world = createFakeWorld(join(temp, 'world'), { tirionFailsOnce: 'something broke' });
+  assert.match((await castoff('run', '--notes', 'notes.json')).output, /first: error \(reader: .*something broke[\s\S]*second: healed/);
+  const before = done();
+  const again = await castoff('run', '--notes', 'notes.json', '--retry-errors');
+  assert.match(again.output, /continuing the last run\nsecond: healed[\s\S]*first: started\nfirst: healed/);
+  assert.deepEqual(done().slice(before.length, before.length + STEPS.length - 3), STEPS.slice(0, -3));
+  assert.equal(done().filter((name) => name === 'prover').length, 2);
+  assert.equal(logs().length, 1);
+});
+
+describe('when a run stops', () => {
+  const lines: string[] = [];
+  const runHere = async (options: Partial<CrewOptions>) => {
+    lines.length = 0;
+    const realPath = process.env['PATH'];
+    Object.assign(process.env, { PATH: world.path, SONAR_HOST_URL: sonar.url });
+    try {
+      await runCrew({ root, say: (line) => lines.push(line), ...options });
+    } finally {
+      process.env['PATH'] = realPath;
+      delete process.env['SONAR_HOST_URL'];
+    }
+  };
+
+  test('it takes no new note after --work-hours, and finishes the one it has', async () => {
+    await runHere({ notes: [world.note('first'), world.note('second')], workHours: 1 / 3_600_000 });
+    assert.equal(lines.at(-1), 'stopped: 2.7777777777777776e-7 hours of working time');
+    assert.deepEqual(done(), STEPS);
+  });
+
+  test('--stop-at cuts off the note that is in progress', async () => {
+    writeFileSync(world.holdFile('prover'), '');
+    await runHere({ notes: [world.note('first')], stopAt: new Date(Date.now() + 4000) });
+    assert.equal(lines.at(-1), 'stopped: the hard limit of --stop-at');
+    const names = events().map(({ event }) => event);
+    assert.deepEqual(names.slice(-3), ['step_failed', 'cut_off', 'stop']);
+    assert.ok(!names.includes('verdict'));
+  });
+
+  test('the queue is used without --notes, and the Scout searches while the model is limited', async () => {
+    world = createFakeWorld(join(temp, 'world'), { tirionFailsOnce: 'You have hit your usage limit' });
+    mkdirSync(join(root, 'notes'));
+    writeFileSync(join(root, 'notes/known-case.json'), JSON.stringify([world.note('known')]));
+    const queries = [1, 2, 3].map((i) => ({ terms: [`search ${i}`], language: 'TypeScript' }));
+    await runHere({ waitMs: 1500, scout: { queries, searchEveryMs: 0 } });
+    assert.equal(lines.at(-1), 'stopped: all notes done, and every search is done');
+    assert.equal(events().filter(({ role, event }) => role === 'scout' && event === 'step_done').length, 3);
+    assert.ok(events().some(({ event, result }) => event === 'verdict' && result.verdict === 'healed'));
+  });
 });
 
 test('a second crew is refused while the first one runs', async () => {
@@ -198,11 +272,13 @@ test('takes no new note when the disk is nearly full', async () => {
 
 test('bad commands and bad notes files say what is wrong', async () => {
   assert.match((await castoff('status')).output, /no crew has run here yet/);
-  for (const args of [[], ['run'], ['dance'], ['status', '--notes', 'notes.json']]) {
+  for (const args of [[], ['run', 'now'], ['dance'], ['status', '--notes', 'notes.json'], ['clock']]) {
     const { code, output } = await castoff(...args);
     assert.equal(code, 1);
     assert.match(output, /Usage:/);
   }
+  assert.match((await castoff('run', '--stop-at', '25:00')).output, /not a time such as 07:30: 25:00/);
+  assert.match((await castoff('run', '--work-hours', 'long')).output, /--work-hours must be a number above 0/);
   writeFileSync(join(root, 'bad.json'), '[{}]');
   assert.match((await castoff('run', '--notes', 'bad.json')).output, /note 1 has a bad id/);
   writeFileSync(join(temp, 'outside.json'), JSON.stringify([world.note('first')]));

@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileWorkflowRunStore } from '@future-agi/omega-core';
 
@@ -7,11 +7,25 @@ export function stateDir(root: string): string {
   return join(root, '.castoff');
 }
 
-/** Opens Omega's run store in the state folder. */
-export function openStore(root: string): FileWorkflowRunStore {
+/** Makes the state folder and points Omega at it. Call this before anything else that uses the state. */
+export function prepareState(root: string): void {
   const dir = stateDir(root);
   mkdirSync(dir, { recursive: true });
-  // Omega encrypts the store with a key from its home folder. Keep the key with the state it opens.
+  // Omega encrypts its stores with a key from its home folder. Keep the key with the state it opens.
   process.env['OMEGA_HOME'] = join(dir, 'omega');
-  return new FileWorkflowRunStore(join(dir, 'runs.json'));
+}
+
+/** Opens Omega's run store of one note in one run. A file each, so that a long night does not make every save slower. */
+export function openStore(root: string, run: string, noteId: string): FileWorkflowRunStore {
+  prepareState(root);
+  return new FileWorkflowRunStore(join(noteDir(root, run, noteId), 'state.json'));
+}
+
+/** Forgets one note of a run, so that it starts again. */
+export function forgetNote(root: string, run: string, noteId: string): void {
+  rmSync(noteDir(root, run, noteId), { recursive: true, force: true });
+}
+
+function noteDir(root: string, run: string, noteId: string): string {
+  return join(stateDir(root), 'runs', run, noteId);
 }

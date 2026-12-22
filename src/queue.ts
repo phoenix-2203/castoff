@@ -6,7 +6,7 @@ import type { Note } from './notes.ts';
 import { saveFile } from './prover.ts';
 import { Scout } from './scout.ts';
 import type { ScoutOptions } from './scout.ts';
-import { openStore, stateDir } from './state.ts';
+import { prepareState, stateDir } from './state.ts';
 
 /** Where the Scout keeps the notes it found, from the project folder. */
 export const QUEUE_FILE = 'notes/queue.json';
@@ -50,7 +50,7 @@ export interface FillOptions extends Pick<ScoutOptions, 'queries' | 'searchEvery
 
 /** Searches until the queue has enough notes, or until every search is done. Running it again goes on. */
 export async function fillQueue({ root, target, say, ...options }: FillOptions): Promise<void> {
-  openStore(root);
+  prepareState(root);
   const log = NightLog.start(join(root, 'runs'), { label: 'scout-' });
   say(`log: ${relative(root, log.file)}`);
   const scout = openScout(root, { log, ...options });

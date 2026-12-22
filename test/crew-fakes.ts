@@ -102,6 +102,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     }`;
 
   const gh = `${track}
+    if (process.argv[2] === 'search') { console.log('[]'); process.exit(0); }
     ${ownRepoGh(dir)}
     if (process.argv[3].includes('/issues/')) await step('issue', () => {});
     ${fakeGh({

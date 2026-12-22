@@ -32,7 +32,7 @@ import { repairProbe, writeProbe } from './prover.ts';
 import { createReader, parseReading, readerPrompt, TirionModelProvider } from './reader.ts';
 import type { Reading } from './reader.ts';
 import { writeRemovalPatch } from './remover.ts';
-import { waitForGate } from './sonar.ts';
+import { readGate, waitForGate } from './sonar.ts';
 import type { GateResult } from './sonar.ts';
 import { askTirion } from './tirion.ts';
 import { decideFromFacts, decideVerdict } from './verdict.ts';
@@ -59,6 +59,12 @@ export interface CrewContext {
   noteMs: number;
   /** How often to look for a SonarQube result, and for how long. */
   gate: { pollMs: number; limitMs: number };
+  /** Marks the pull requests of a rehearsal. */
+  rehearsal?: boolean;
+  /** Ends the note at once, for the hard limit of the run. */
+  signal?: AbortSignal;
+  /** Called when the note starts to wait for a limit or the network, and when it goes on. */
+  onWait?: (waits: boolean) => void;
 }
 
 export interface NoteResult extends Decision {
@@ -73,9 +79,13 @@ export interface NoteResult extends Decision {
 export interface GateOutcome {
   pull: number | null;
   url: string | null;
+  /** The commit that has to pass. */
+  commit: string | null;
   merged: boolean;
   /** Why it was merged, or why not. */
   says: string;
+  /** There was no complete result in time, and one can still come. */
+  isLate: boolean;
 }
 
 interface Published {
@@ -124,16 +134,18 @@ const REMOVER_MS = 10 * 60_000;
 export async function runNote(note: Note, context: CrewContext): Promise<NoteResult> {
   const { root, workDir, store, log } = context;
   const clock = new NoteClock(context.noteMs);
-  const { signal } = clock;
+  const signal = context.signal === undefined ? clock.signal : AbortSignal.any([clock.signal, context.signal]);
   const probeFile = join(context.runDir, 'probes', note.id, 'probe.mjs');
   const patchFile = join(context.runDir, 'probes', note.id, 'removal.patch');
 
   /** Does one step of this note. Waiting stops the note's own clock. */
+  const onWait = (waits: boolean) => {
+    if (waits) clock.stop();
+    else clock.start();
+    context.onWait?.(waits);
+  };
   const workOn = <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> =>
-    work(
-      { log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait: (waits) => (waits ? clock.stop() : clock.start()) },
-      action,
-    );
+    work({ log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait }, action);
 
   const step = <Name extends ToolStepName>(
     name: Name,
@@ -182,7 +194,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
 
   const publishNote = (done: Outputs, probe: string) =>
     orProblem<Published>(
-      async () => ({ publication: await publish(await proposalFor(note, context.run, done, { probe, patchFile }), signal), problem: null }),
+      async () => ({ publication: await publish(await proposalFor(note, context, done, { probe, patchFile }), signal), problem: null }),
       { publication: null },
     );
 
@@ -315,7 +327,7 @@ function either(from: string, condition: AgentWorkflowCondition, then: string, o
 /** The pull request for a healed note. Links in it are code, so that no one else's issue gets a mention. */
 async function proposalFor(
   note: Note,
-  run: string,
+  { run, rehearsal = false }: Pick<CrewContext, 'run' | 'rehearsal'>,
   { issue: { source }, versions: { reading, versions, currentFrom }, judge: { said }, remover }: Outputs,
   { probe, patchFile }: { probe: string; patchFile: string },
 ): Promise<Proposal> {
@@ -336,7 +348,8 @@ async function proposalFor(
     `What it printed on the current version:\n\n${asPlainText(said.current)}`,
     `What the Remover said about the patch. Nobody has checked it:\n\n${asPlainText(remover.remarks)}`,
   ];
-  return { branch: `castoff/${run}/${note.id}`, files, title: `Add probe and patch for ${note.id}`, body: body.join('\n\n') };
+  const title = `${rehearsal ? 'Rehearsal: add' : 'Add'} probe and patch for ${note.id}`;
+  return { branch: `castoff/${run}/${note.id}`, files, title, body: body.join('\n\n') };
 }
 
 async function lookUpVersions(
@@ -394,7 +407,30 @@ function gateOutcome(done: Partial<Outputs>): GateOutcome | null {
   if (done.publish === undefined) return null;
   const publication = done.publish_again?.publication ?? done.publish.publication;
   const merged = done.merge !== undefined && done.merge.problem === null;
-  return { pull: publication?.pull ?? null, url: publication?.url ?? null, merged, says: explainGate(done, publication) };
+  const { pull = null, url = null, commit = null } = publication ?? {};
+  const isLate = !merged && (done.check_again ?? done.check)?.status === 'missing';
+  return { pull, url, commit, merged, says: explainGate(done, publication), isLate };
+}
+
+/** Looks again at a pull request that had no complete result in time, and merges it when everything passed after all. */
+export async function finishLatePull(noteId: string, late: GateOutcome, log: NightLog): Promise<GateOutcome> {
+  const { pull, url, commit } = late as { pull: number; url: string; commit: string };
+  try {
+    const result = await readGate(pull, commit);
+    if (result === null) return late;
+    const merged = result.status === 'passed';
+    if (merged) await merge({ pull, url, commit });
+    const says = merged
+      ? `merged, after SonarQube and the GitHub checks passed commit ${commit.slice(0, 7)}, later than expected`
+      : `a late result: ${result.problems.join('; ')}`;
+    const gate = { ...late, merged, says, isLate: false };
+    log.write({ noteId, role: 'gatekeeper', event: 'late_result', result: gate });
+    return gate;
+  } catch (error) {
+    // It stays open, and is looked at again later.
+    log.write({ noteId, role: 'gatekeeper', event: 'held_up', result: errorText(error) });
+    return late;
+  }
 }
 
 function explainGate(done: Partial<Outputs>, publication: Publication | null): string {
