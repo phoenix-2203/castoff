@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { proverPrompt, writeProbe } from '../src/prover.ts';
+import { writeRemovalPatch } from '../src/remover.ts';
+import { installFakes } from './fakes.ts';
+
+const realPath = process.env['PATH'];
+let temp: string;
+let options: { workDir: string; timeoutMs: number };
+beforeEach(() => {
+  temp = mkdtempSync(join(tmpdir(), 'castoff-test-'));
+  options = { workDir: join(temp, 'work'), timeoutMs: 60_000 };
+  mkdirSync(options.workDir);
+});
+afterEach(() => {
+  process.env['PATH'] = realPath;
+  rmSync(temp, { recursive: true, force: true });
+});
+
+/** A fake Tirion that runs `code` in its folder and then says "done". */
+const use = (code: string) => {
+  const tirion = `
+    import fs from 'node:fs';
+    ${code}
+    fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], 'done');`;
+  process.env['PATH'] = installFakes(join(temp, 'bin'), { tirion });
+};
+
+describe('Prover', () => {
+  const subject = { packageName: 'react', extraPackages: ['react-dom'], bug: 'It breaks.', issue: { title: 'T', body: 'B' } };
+
+  test('saves the probe Tirion wrote', async () => {
+    use(`fs.writeFileSync('probe.mjs', 'process.exit(0);');`);
+    const file = join(temp, 'probes', 'n', 'probe.mjs');
+    assert.equal(await writeProbe(subject, file, options), 'process.exit(0);');
+    assert.equal(readFileSync(file, 'utf8'), 'process.exit(0);');
+    assert.deepEqual(readdirSync(options.workDir), []);
+  });
+
+  test('fails when Tirion wrote nothing', async () => {
+    use('');
+    const file = join(temp, 'probe.mjs');
+    await assert.rejects(writeProbe(subject, file, options), /did not write probe\.mjs\. It said: done/);
+    assert.ok(!existsSync(file));
+  });
+
+  test('the prompt requires the exit codes and time for delayed behaviour', () => {
+    const prompt = proverPrompt(subject);
+    for (const code of [0, 1, 2]) assert.ok(prompt.includes(`\`process.exit(${code})\`:`));
+    assert.match(prompt, /wait at least 1 second before you look/);
+    assert.match(prompt, /Import only `react`, `react-dom` and Node's built-in modules/);
+    assert.match(prompt, /\[BEGIN ISSUE .*\]\nT\n\nB\n\[END/);
+  });
+});
+
+describe('Remover', () => {
+  const url = 'https://github.com/a/b/issues/1';
+  const note = { id: 'n', repo: 'o/r', path: 'src/a.js', text: 'remove after', url };
+  const source = `one();\n// remove after ${url}\nworkaround();\ntwo();\n`;
+  const patchFile = () => join(temp, 'probes', 'n', 'removal.patch');
+  const remove = () => writeRemovalPatch({ note, source, bug: 'It breaks.', patchFile: patchFile() }, options);
+
+  test('saves a patch that applies to the original file', async () => {
+    use(`fs.writeFileSync('src/a.js', 'one();\\ntwo();\\n');`);
+    assert.equal(await remove(), 'done');
+
+    const project = join(temp, 'project');
+    mkdirSync(join(project, 'src'), { recursive: true });
+    writeFileSync(join(project, 'src/a.js'), source);
+    execFileSync('git', ['apply', patchFile()], { cwd: project });
+    assert.equal(readFileSync(join(project, 'src/a.js'), 'utf8'), 'one();\ntwo();\n');
+    assert.deepEqual(readdirSync(options.workDir), []);
+  });
+
+  test('saves no patch when the workaround is not gone', async () => {
+    use('');
+    await assert.rejects(remove(), /changed nothing\. It said: done/);
+    use(`fs.appendFileSync('src/a.js', 'three();');`);
+    await assert.rejects(remove(), /the note is still in the file/);
+    use(`fs.rmSync('src/a.js');`);
+    await assert.rejects(remove(), /deleted src\/a\.js/);
+    assert.ok(!existsSync(patchFile()));
+  });
+});
