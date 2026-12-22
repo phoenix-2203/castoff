@@ -19,15 +19,13 @@ if (viaReader !== CONTENT) {
 
 // The action: call blob.text(). Without the method this would be a TypeError.
 const methodType = typeof blob.text;
-let returnedPromise = false;
-let text;
-if (methodType === 'function') {
-  const returned = blob.text();
-  returnedPromise = typeof returned?.then === 'function';
-  if (returnedPromise) returned.then((value) => { text = value; });
-}
+const returned = methodType === 'function' ? blob.text() : undefined;
+const returnedPromise = typeof returned?.then === 'function';
 
-await sleep(1500);
+// Always wait the full time; the text stays undefined if the promise has not resolved by then.
+const waited = sleep(1500);
+const text = returnedPromise ? await Promise.race([returned, waited]) : undefined;
+await waited;
 
 console.log('typeof blob.text:', methodType);
 console.log('returned a promise:', returnedPromise);
