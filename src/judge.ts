@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from './process.ts';
@@ -49,6 +49,11 @@ process.on('uncaughtException', (error) => {
 });
 `;
 
+/** Puts the shared part of every probe next to one. */
+export async function copyProbeKit(dir: string): Promise<void> {
+  await copyFile(new URL('probe-kit.mjs', import.meta.url), join(dir, 'probe-kit.mjs'));
+}
+
 export function assertPackageName(name: string): void {
   if (!PACKAGE_NAME.test(name)) throw new Error(`not an npm package name: ${name}`);
 }
@@ -96,6 +101,7 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
     await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true, dependencies }));
     await writeFile(join(dir, 'guard.mjs'), GUARD);
     await writeFile(join(dir, 'probe.mjs'), probe);
+    await copyProbeKit(dir);
 
     const specs = Object.entries(dependencies).map(([name, wanted]) => `${name}@${wanted}`);
     await install(dir, home, specs.join(' '), options);

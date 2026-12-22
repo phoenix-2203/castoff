@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { copyProbeKit } from './judge.ts';
 import { asData, DATA_RULE, editWithTirion } from './tirion.ts';
 import type { TirionOptions } from './tirion.ts';
 
@@ -18,6 +19,7 @@ export async function writeProbe(
 ): Promise<string> {
   const dir = await mkdtemp(join(options.workDir, 'prover-'));
   try {
+    await copyProbeKit(dir);
     const answer = await editWithTirion(dir, proverPrompt(subject), options);
     const probe = await readFile(join(dir, 'probe.mjs'), 'utf8').catch(() => '');
     if (probe.trim() === '') throw new Error(`Tirion did not write probe.mjs. It said: ${answer}`);
@@ -51,12 +53,18 @@ The same script runs against a version that has the bug and against a newer one.
 - \`process.exit(1)\`: the bug is present. The wrong behaviour described above was seen.
 - \`process.exit(2)\`: could not tell, such as when the setup before the bug did not work.
 
+\`probe-kit.mjs\` is already in this folder, and will be next to the script when it runs. Import what you need from it, and never write your own version:
+- \`couldNotTell(reason, error?)\` prints the reason and calls \`process.exit(2)\`.
+- \`sleep(ms)\` returns a promise.
+- Importing it also starts a watchdog that exits 2 when the script hangs. A crash or an unhandled rejection already counts as exit 2, so do not add handlers or a try/catch for that.
+
 Rules:
-- End every path with an explicit \`process.exit(0)\`, \`process.exit(1)\` or \`process.exit(2)\`.
-- First check that the setup works, and exit 2 when it does not.
-- Allow time for delayed behaviour. A fix can take effect a moment later, so after the action that triggers the bug, wait at least 1 second before you look at the result and decide. Never decide right after the action.
+- End every path with an explicit \`process.exit(0)\`, \`process.exit(1)\` or \`couldNotTell(...)\`.
+- First check that the setup works, and call \`couldNotTell\` when it does not.
+- Allow time for delayed behaviour. A fix can take effect a moment later, so after the action that triggers the bug, wait at least 1 second before you look at the result and decide, with \`sleep\`. Never decide right after the action.
+- Keep it short: only the code that shows this one bug.
 - Test the behaviour itself. Never read a version number, a package.json or the package's source code.
-- Use ES module syntax. Import only ${packages} and Node's built-in modules.
+- Use ES module syntax. Import only \`./probe-kit.mjs\`, ${packages} and Node's built-in modules.
 - It runs without a browser, cannot write files or start processes, and must end within 20 seconds.
 - Print what it saw with \`console.log\` before it exits.
 

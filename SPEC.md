@@ -79,6 +79,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 - Never comment on, push to, or open anything in a repo we do not own.
 - No secrets in code, logs or commits.
 - The `node_modules` of a probe is deleted after its verdict.
+- What probes share (the could-not-tell exit, a watchdog, a sleep) is in `src/probe-kit.mjs`. The Judge copies it next to every probe, so probes do not repeat it and SonarQube finds no duplicated lines. Nothing is excluded from analysis.
 
 ## Known real case (use as the first live test)
 

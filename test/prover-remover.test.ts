@@ -41,6 +41,11 @@ describe('Prover', () => {
     assert.deepEqual(readdirSync(options.workDir), []);
   });
 
+  test('Tirion finds the probe kit in its folder', async () => {
+    use(`fs.writeFileSync('probe.mjs', String(fs.existsSync('probe-kit.mjs')));`);
+    assert.equal(await writeProbe(subject, join(temp, 'probe.mjs'), options), 'true');
+  });
+
   test('fails when Tirion wrote nothing', async () => {
     use('');
     const file = join(temp, 'probe.mjs');
@@ -52,7 +57,7 @@ describe('Prover', () => {
     const prompt = proverPrompt(subject);
     for (const code of [0, 1, 2]) assert.ok(prompt.includes(`\`process.exit(${code})\`:`));
     assert.match(prompt, /wait at least 1 second before you look/);
-    assert.match(prompt, /Import only `react`, `react-dom` and Node's built-in modules/);
+    assert.match(prompt, /Import only `\.\/probe-kit\.mjs`, `react`, `react-dom` and Node's built-in modules/);
     assert.match(prompt, /\[BEGIN ISSUE .*\]\nT\n\nB\n\[END/);
   });
 });

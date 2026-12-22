@@ -155,6 +155,34 @@ test('only an explicit exit 0 is "bug absent"', async () => {
   assert.deepEqual(await exitCodes('1.0.0', `process.exit(0)`), [0, 0, 0]);
 });
 
+describe('the probe kit is next to every probe', () => {
+  const kit = `import { couldNotTell, sleep } from './probe-kit.mjs';\n`;
+
+  test('couldNotTell ends with exit 2 and says why', async () => {
+    const probe = `${kit}couldNotTell('no focus', new Error('boom'));\nprocess.exit(0);`;
+    const [run] = await runProbe({ packageName: 'buggy', version: '1.0.0', probe }, options);
+    assert.equal(run!.exitCode, 2);
+    assert.match(run!.output, /COULD NOT TELL: no focus Error: boom/);
+  });
+
+  test('sleep waits, and the watchdog does not hold up a probe that is done', async () => {
+    const probe = `${kit}const start = Date.now();\nawait sleep(200);\nif (Date.now() - start >= 199) process.exitCode = 0;`;
+    assert.deepEqual(await exitCodes('1.0.0', probe), [0, 0, 0]);
+  });
+
+  test('the watchdog stops a probe that hangs, as could not tell', async () => {
+    // Runs the 30 seconds in one go.
+    const probe = `import { mock } from 'node:test';
+      mock.timers.enable({ apis: ['setTimeout'] });
+      await import('./probe-kit.mjs');
+      setInterval(() => {}, 1000);
+      mock.timers.tick(30_000);`;
+    const [run] = await runProbe({ packageName: 'buggy', version: '1.0.0', probe }, options);
+    assert.equal(run!.exitCode, 2);
+    assert.match(run!.output, /COULD NOT TELL: no answer after 30 seconds/);
+  });
+});
+
 describe('install problems', () => {
   test('a version that does not exist throws with npm\'s message', async () => {
     await assert.rejects(exitCodes('9.9.9', ''), /npm install buggy@9\.9\.9 exited 1: [\s\S]*ETARGET/);
