@@ -145,5 +145,9 @@ test('bad commands and bad notes files say what is wrong', async () => {
   }
   writeFileSync(join(root, 'bad.json'), '[{}]');
   assert.match((await castoff('run', '--notes', 'bad.json')).output, /note 1 has a bad id/);
+  writeFileSync(join(temp, 'outside.json'), JSON.stringify([world.note('first')]));
+  const outside = await castoff('run', '--notes', '../outside.json');
+  assert.equal(outside.code, 1);
+  assert.match(outside.output, /must be inside the project folder/);
   assert.ok(!existsSync(join(root, '.castoff')));
 });

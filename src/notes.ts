@@ -1,3 +1,6 @@
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+
 /** A comment that ties a piece of code to a GitHub issue or pull request. */
 export interface Note {
   /** Names the note in logs, saved state and the `probes/` folder. */
@@ -21,7 +24,15 @@ const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 const LINK = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)$/;
 
-/** Reads a notes file: a JSON array of notes. Throws on anything that is not a clean note. */
+/** Reads the notes file, only when it really is inside the project folder. A link that leads out does not count. */
+export function readNotesFile(root: string, file: string): Note[] {
+  const realRoot = realpathSync(root);
+  const realFile = realpathSync(resolve(realRoot, file));
+  if (!realFile.startsWith(realRoot + sep)) throw new Error(`the notes file must be inside the project folder: ${file}`);
+  return parseNotes(readFileSync(realFile, 'utf8'));
+}
+
+/** Reads the text of a notes file: a JSON array of notes. Throws on anything that is not a clean note. */
 export function parseNotes(json: string): Note[] {
   const value: unknown = JSON.parse(json);
   if (!Array.isArray(value)) throw new Error('the notes file must hold a JSON array');

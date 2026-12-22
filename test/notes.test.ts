@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseLink, parseNotes } from '../src/notes.ts';
+import { parseLink, parseNotes, readNotesFile } from '../src/notes.ts';
 
 const note = {
   id: 'mui-slider',
@@ -32,6 +35,25 @@ test('refuses a bad note and says which field', () => {
   assert.throws(() => parseNotes('{}'), /must hold a JSON array/);
   assert.throws(() => parseNotes('[null]'), /note 1 has a bad id/);
   assert.throws(() => parseNotes(JSON.stringify([note, note])), /two notes have the id mui-slider/);
+});
+
+test('reads a notes file only when its real path is inside the project folder', (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'castoff-test-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const root = join(temp, 'project');
+  for (const dir of ['project', 'project/notes', 'project-2']) mkdirSync(join(temp, dir));
+  for (const file of ['project/notes/in.json', 'project-2/out.json']) writeFileSync(join(temp, file), JSON.stringify([note]));
+  symlinkSync(join(root, 'notes/in.json'), join(root, 'link-in.json'));
+  symlinkSync(join(temp, 'project-2/out.json'), join(root, 'link-out.json'));
+  symlinkSync(join(temp, 'project-2'), join(root, 'dir-out'));
+
+  for (const file of ['notes/in.json', 'notes/../notes/in.json', join(root, 'notes/in.json'), 'link-in.json']) {
+    assert.deepEqual(readNotesFile(root, file), [note], file);
+  }
+  for (const file of ['../project-2/out.json', join(temp, 'project-2/out.json'), 'link-out.json', 'dir-out/out.json']) {
+    assert.throws(() => readNotesFile(root, file), /must be inside the project folder/, file);
+  }
+  assert.throws(() => readNotesFile(root, 'missing.json'), { code: 'ENOENT' });
 });
 
 test('reads issue and pull request links', () => {
