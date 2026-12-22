@@ -144,7 +144,7 @@ test('running again after all is done repeats nothing', async () => {
   const status = (await castoff('status')).output;
   assert.match(status, /^crew: stopped\n/);
   for (const output of [again.output, status]) {
-    assert.match(output, /patch: probes\/first\/removal\.patch \(the project's own tests were not run\)/);
+    assert.match(output, /patch: runs\/[^/]+\/probes\/first\/removal\.patch \(the project's own tests were not run\)/);
   }
 });
 
