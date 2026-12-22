@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { NightLog } from '../src/night-log.ts';
+
+const MINUTE = 60_000;
+let runsDir: string;
+
+beforeEach(() => {
+  runsDir = mkdtempSync(join(tmpdir(), 'castoff-test-'));
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-22T22:00:00.000Z') });
+});
+
+afterEach(() => {
+  mock.timers.reset();
+  rmSync(runsDir, { recursive: true, force: true });
+});
+
+const linesOf = (log: NightLog) => readFileSync(log.file, 'utf8').trimEnd().split('\n');
+const eventsOf = (log: NightLog) => linesOf(log).map((line) => JSON.parse(line).event);
+
+test('writes one JSON line per event under the start time', () => {
+  const log = NightLog.start(runsDir);
+  mock.timers.tick(1000);
+  log.write({ noteId: 'mui-1', role: 'judge', event: 'verdict', result: 'healed\nreally' });
+  log.stop();
+
+  assert.equal(relative(runsDir, log.file), join('2026-12-22T22-00-00.000Z', 'night.jsonl'));
+  assert.deepEqual(linesOf(log).map((line) => JSON.parse(line)), [
+    { time: '2026-12-22T22:00:00.000Z', noteId: null, role: null, event: 'start', result: null },
+    { time: '2026-12-22T22:00:01.000Z', noteId: 'mui-1', role: 'judge', event: 'verdict', result: 'healed\nreally' },
+    { time: '2026-12-22T22:00:01.000Z', noteId: null, role: null, event: 'stop', result: null },
+  ]);
+});
+
+test('beats every 5 minutes until stopped', () => {
+  const log = NightLog.start(runsDir);
+  mock.timers.tick(5 * MINUTE - 1);
+  assert.deepEqual(eventsOf(log), ['start']);
+  mock.timers.tick(1);
+  assert.deepEqual(eventsOf(log), ['start', 'heartbeat']);
+  mock.timers.tick(5 * MINUTE);
+  log.stop();
+  mock.timers.tick(20 * MINUTE);
+  assert.deepEqual(eventsOf(log), ['start', 'heartbeat', 'heartbeat', 'stop']);
+});
+
+test('logs a wait, its reason and its length, also when the wait fails', async () => {
+  const log = NightLog.start(runsDir);
+  const about = { noteId: 'mui-1', role: 'prover' };
+  const value = await log.wait('rate limit', async () => {
+    mock.timers.tick(2 * MINUTE);
+    return 'ready';
+  }, about);
+  assert.equal(value, 'ready');
+  await assert.rejects(log.wait('no network', () => Promise.reject(new Error('gave up'))), /gave up/);
+  log.stop();
+
+  const waits = linesOf(log).slice(1, -1).map((line) => JSON.parse(line));
+  assert.deepEqual(waits.map(({ noteId, role, event, result }) => ({ noteId, role, event, result })), [
+    { ...about, event: 'wait', result: { reason: 'rate limit' } },
+    { ...about, event: 'wait_end', result: { reason: 'rate limit', waitedMs: 2 * MINUTE } },
+    { noteId: null, role: null, event: 'wait', result: { reason: 'no network' } },
+    { noteId: null, role: null, event: 'wait_end', result: { reason: 'no network', waitedMs: 0 } },
+  ]);
+});
+
+test('resume keeps every earlier byte and survives a half-written line', () => {
+  const killed = NightLog.start(runsDir);
+  appendFileSync(killed.file, '{"time":"2026-12-');
+  const before = readFileSync(killed.file, 'utf8');
+
+  const log = NightLog.resume(killed.file);
+  log.stop();
+
+  const text = readFileSync(log.file, 'utf8');
+  assert.ok(text.startsWith(before));
+  const lines = linesOf(log);
+  assert.equal(lines.length, 4);
+  assert.deepEqual([0, 2, 3].map((i) => JSON.parse(lines[i]!).event), ['start', 'resume', 'stop']);
+});
+
+test('resume needs an existing log', () => {
+  assert.throws(() => NightLog.resume(join(runsDir, 'missing.jsonl')), { code: 'ENOENT' });
+});
+
+test('nothing can be written after stop', () => {
+  const log = NightLog.start(runsDir);
+  log.stop();
+  assert.throws(() => log.write({ event: 'late' }), /stopped/);
+  assert.deepEqual(eventsOf(log), ['start', 'stop']);
+});
+
+test('the heartbeat does not keep the process alive', async () => {
+  mock.timers.reset();
+  const { spawn } = await import('node:child_process');
+  const script = `import { NightLog } from ${JSON.stringify(new URL('../src/night-log.ts', import.meta.url).href)};
+    NightLog.start(${JSON.stringify(runsDir)});`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+  const result = await Promise.race([exited, sleep(10_000, 'still running', { ref: false })]);
+  child.kill();
+  assert.equal(result, 0);
+});
