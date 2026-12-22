@@ -83,9 +83,9 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 - Project: `mui/material-ui`, `packages/mui-material/src/Slider/Slider.test.js`
 - Note: "Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released"
-- Package: `jsdom`. Old `30.0.1`, current `31.0.1`
+- Package: `jsdom`. Old `30.1.3`, current `31.0.1`
 - Bug: a focused element stays focused after it is disabled
-- Checked by hand on 22 Dec 2026: `30.0.1` keeps focus after 200 ms, `31.0.1` has dropped it by then
+- Checked by hand on 22 Dec 2026: `30.1.3` keeps focus after 200 ms, `31.0.1` has dropped it by then
 - **Trap:** on `31.0.1` it is still focused right after the change. A probe that checks at once wrongly says the bug is still there. Probes must allow time for delayed behaviour
 - The MUI test checks at once, so just un-skipping it may fail. The patch must handle that, or say so
 
