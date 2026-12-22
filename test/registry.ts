@@ -25,7 +25,7 @@ export async function startRegistry(
       writeFileSync(join(dir, 'index.js'), source);
       writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest(name, version)));
       const file = join(workDir, name, `${version}.tgz`);
-      execFileSync('tar', ['-czf', file, '-C', join(workDir, name, version), 'package']);
+      execFileSync('/usr/bin/tar', ['-czf', file, '-C', join(workDir, name, version), 'package']);
       tarballs.set(`/${name}/${version}.tgz`, readFileSync(file));
     }
   }
