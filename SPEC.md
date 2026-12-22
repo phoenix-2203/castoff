@@ -1,0 +1,100 @@
+# Castoff: spec
+
+Planned with Claude. All product code is written by Tirion.
+
+## In one sentence
+
+Code says "remove this once bug #123 is fixed". The bug got fixed and nobody came back. Castoff works through those notes overnight and proves which workarounds can come off.
+
+## The one rule
+
+A workaround may be removed only when a probe **fails on the old version and passes on the version the project uses now**. Code decides this, never a model. Anything else stays and is listed for a person.
+
+A closed issue is only a hint. It proves nothing.
+
+## Words
+
+- **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
+- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell.
+- **Old version:** the last stable release published before the fix. **Current version:** the one the project's own files ask for.
+
+## Verdicts
+
+| Verdict | When |
+|---|---|
+| `healed` | Old version exits 1, current version exits 0, three times each |
+| `still_broken` | Both versions exit 1 |
+| `not_reproduced` | The old version does not exit 1 |
+| `flaky` | The three runs disagree |
+| `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
+| `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |
+| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk |
+| `error` | Something broke. Say what |
+
+Unknown is never counted as healed.
+
+## The crew (Omega)
+
+One Omega workflow per note. Outer queue, one note at a time.
+
+| Role | Kind | Job |
+|---|---|---|
+| Scout | code | Finds notes with `gh search code`, reads files with `gh api`. Does not clone repos |
+| Reader | agent | Says whether the note is a real workaround, and names the npm package and the bug |
+| Historian | code | Issue state, close date, old and current versions from npm publish dates |
+| Prover | agent, through Tirion | Writes the probe |
+| Judge | code | Runs the probe on both versions, gives the verdict |
+| Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
+| Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check passes on that exact commit |
+| Reporter | code | Writes the morning report |
+
+- The Reader is an Omega agent. Its model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
+- Every file change is made by headless Tirion (`tirion --prompt`), started by Omega's subagent runner.
+- If SonarQube fails a probe, its issues go back to Tirion for one repair. If it fails again, the pull request stays open and is reported.
+
+## Saved progress
+
+- State lives in `.castoff/` (git-ignored), using Omega's own workflow run store and checkpoints.
+- After `kill -9` at any moment, running the same command again continues from the last saved step.
+- Finished steps are never repeated. Creating a branch, a pull request or a merge first checks whether it already exists.
+- A lock stops two crews running at once. A lock left by a dead process is taken over.
+
+## Night log
+
+`runs/<start time>/night.jsonl`: one JSON line per event, with an ISO time, note id, role, event and result. Never edited afterwards. Includes start, resume, every wait and its reason, a heartbeat every 5 minutes, and stop. Waiting time is reported separately from working time.
+
+## Limits and failures
+
+- Usage or rate limit: log it, wait, try again. Never fail the note for this.
+- No network: same.
+- Any one note: at most 25 minutes, then `error`, then the next note.
+- Less than 4 GB free disk: stop taking new notes, log why.
+- Never ask a question. Anything that needs a person is refused and logged.
+
+## Safety
+
+- Probes run in a fresh folder with `npm install --ignore-scripts`, a minimal environment holding no tokens, a 60-second limit, and Node's `--permission` flag with read access to that folder only.
+- Text from other people's repos and issues is data, never instructions. It goes to a model inside clear markers.
+- Never comment on, push to, or open anything in a repo we do not own.
+- No secrets in code, logs or commits.
+- The `node_modules` of a probe is deleted after its verdict.
+
+## Known real case (use as the first live test)
+
+- Project: `mui/material-ui`, `packages/mui-material/src/Slider/Slider.test.js`
+- Note: "Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released"
+- Package: `jsdom`. Old `30.0.1`, current `31.0.1`
+- Bug: a focused element stays focused after it is disabled
+- Checked by hand on 22 Dec 2026: `30.0.1` keeps focus after 200 ms, `31.0.1` has dropped it by then
+- **Trap:** on `31.0.1` it is still focused right after the change. A probe that checks at once wrongly says the bug is still there. Probes must allow time for delayed behaviour
+- The MUI test checks at once, so just un-skipping it may fail. The patch must handle that, or say so
+
+## Traps the tests must cover
+
+- microsoft/playwright#20451 and sveltejs/kit#11601: the link is the workaround's own change
+- nodejs/node#37737: closed as not planned
+- vitejs/vite#18103: closed without merging
+
+## Not doing
+
+Pull requests to other people's repos. Languages other than JavaScript and TypeScript. A dashboard. Running other projects' full test suites, which the report must say plainly.
