@@ -1,5 +1,5 @@
 diff --git a/src/core/utils/internal/parse-multipart-data.test.ts b/src/core/utils/internal/parse-multipart-data.test.ts
-index e729da1..9fa44ef 100644
+index e729da1..1ff8e74 100644
 --- a/src/core/utils/internal/parse-multipart-data.test.ts
 +++ b/src/core/utils/internal/parse-multipart-data.test.ts
 @@ -4,14 +4,14 @@
@@ -28,15 +28,14 @@ index e729da1..9fa44ef 100644
    await testMultipartDataWithContentType(
      'multipart/form-data;   boundary=WebKitFormBoundaryvZ1cVXWyK0ilQdab',
    )
-@@ -55,9 +55,9 @@ another text content 2\r
+@@ -55,9 +55,8 @@ another text content 2\r
    })
    const parsed = parseMultipartData(body, headers)
  
 -  // Workaround: JSDOM does not have `Blob.text` implementation.
 -  // see https://github.com/jsdom/jsdom/issues/2555
    expect(parsed).toHaveProperty('file.name', 'file1.txt')
-+  const file = parsed?.file as File
-+  expect(await file.text()).toBe('file content')
++  await expect((parsed?.file as File).text()).resolves.toBe('file content')
  
    expect(parsed).toHaveProperty('text', 'text content')
    expect(parsed).toHaveProperty('text2', [
