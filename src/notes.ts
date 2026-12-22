@@ -36,7 +36,7 @@ export function readNotesFile(root: string, file: string): Note[] {
 export function parseNotes(json: string): Note[] {
   const value: unknown = JSON.parse(json);
   if (!Array.isArray(value)) throw new Error('the notes file must hold a JSON array');
-  const notes = value.map(parseNote);
+  const notes = value.map((item, index) => parseNote(item, index));
   const ids = new Set<string>();
   for (const { id } of notes) {
     if (ids.has(id)) throw new Error(`two notes have the id ${id}`);
