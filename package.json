@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=22.18.0"
   },
+  "bin": {
+    "castoff": "src/cli.ts"
+  },
   "scripts": {
     "typecheck": "tsc",
     "test": "node --test \"test/**/*.test.ts\""

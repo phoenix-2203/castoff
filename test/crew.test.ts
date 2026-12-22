@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { runCrew } from '../src/crew.ts';
+import { createFakeWorld } from './crew-fakes.ts';
+import type { FakeWorld } from './crew-fakes.ts';
+
+const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+let temp: string;
+let root: string;
+let world: FakeWorld;
+let started: ChildProcess[];
+
+beforeEach(() => {
+  temp = realpathSync(mkdtempSync(join(tmpdir(), 'castoff-test-')));
+  root = join(temp, 'project');
+  mkdirSync(root);
+  world = createFakeWorld(join(temp, 'world'));
+  writeFileSync(join(root, 'notes.json'), JSON.stringify([world.note('first'), world.note('second')]));
+  started = [];
+});
+afterEach(() => {
+  for (const child of started) killGroup(child);
+  rmSync(temp, { recursive: true, force: true });
+});
+
+interface Finished {
+  code: number | null;
+  output: string;
+}
+
+/** Starts the real command in its own process group, so that a test can also clean up what it started. */
+function start(...args: string[]): { child: ChildProcess; finished: Promise<Finished> } {
+  const env = { ...process.env, PATH: world.path, TMPDIR: temp };
+  const child = spawn(process.execPath, [CLI, ...args], { cwd: root, env, detached: true });
+  started.push(child);
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  return { child, finished: new Promise((resolve) => child.on('close', (code) => resolve({ code, output }))) };
+}
+const castoff = (...args: string[]) => start(...args).finished;
+
+function killGroup(child: ChildProcess): void {
+  try {
+    process.kill(-child.pid!, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
+}
+
+async function until(what: string, ready: () => boolean): Promise<void> {
+  for (let waited = 0; !ready(); waited += 20) {
+    if (waited > 30_000) throw new Error(`timed out waiting for ${what}. Side effects: ${world.effects()}`);
+    await sleep(20);
+  }
+}
+
+const STEPS = ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover'];
+const done = () => world.effects().filter((line) => line.startsWith('done ')).map((line) => line.slice(5));
+const logs = () => readdirSync(join(root, 'runs'));
+const events = () =>
+  readFileSync(join(root, 'runs', logs()[0]!, 'night.jsonl'), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
+
+describe('kill -9 in the middle of the second note', () => {
+  for (const step of ['reader', 'prover', 'remover']) {
+    test(`during ${step}: no finished step runs twice`, async () => {
+      // The first note runs freely. The hold is set once it is done, so the second note stops at the step.
+      const { child, finished } = start('run', '--notes', 'notes.json');
+      await until('the first note', () => done().length >= STEPS.length);
+      writeFileSync(world.holdFile(step), '');
+      const startsOf = () => world.effects().filter((line) => line === `start ${step}`).length;
+      await until(`the second ${step}`, () => startsOf() === 2);
+
+      const before = STEPS.slice(0, STEPS.indexOf(step));
+      assert.deepEqual(done(), [...STEPS, ...before]);
+      // Only the crew is killed. The Tirion it started lives on, still held up.
+      child.kill('SIGKILL');
+      await finished;
+      assert.match((await castoff('status')).output, new RegExp(`stopped half way[\\s\\S]*first: healed[\\s\\S]*second: next step is ${step}`));
+
+      const again = start('run', '--notes', 'notes.json');
+      await until(`${step} to start again`, () => startsOf() === 3);
+      // From here the leftover Tirion would finish too, if the new crew had not stopped it.
+      rmSync(world.holdFile(step));
+      const { code, output } = await again.finished;
+      assert.equal(code, 0, output);
+      assert.match(output, /second: continuing\nsecond: healed/);
+
+      // Each step finished once for each note. Only the step that was cut off started again.
+      assert.deepEqual(done(), [...STEPS, ...STEPS]);
+      assert.equal(startsOf(), 3);
+      assert.equal(world.effects().filter((line) => line.startsWith('start ')).length, 2 * STEPS.length + 1);
+      assert.ok(existsSync(join(root, 'probes/second/removal.patch')));
+
+      assert.equal(logs().length, 1);
+      const names = events().map(({ event }) => event);
+      assert.deepEqual([names[0], names.at(-1)], ['start', 'stop']);
+      assert.equal(names.filter((name) => name === 'resume').length, 1);
+      assert.equal(names.filter((name) => name === 'note_resume').length, 1);
+    });
+  }
+});
+
+test('running again after all is done repeats nothing', async () => {
+  assert.equal((await castoff('run', '--notes', 'notes.json')).code, 0);
+  const effects = world.effects();
+  const again = await castoff('run', '--notes', 'notes.json');
+  assert.match(again.output, /first: healed[\s\S]*second: healed[\s\S]*stopped: all notes done/);
+  assert.deepEqual(world.effects(), effects);
+  assert.match((await castoff('status')).output, /^crew: stopped\n/);
+});
+
+test('a second crew is refused while the first one runs', async () => {
+  writeFileSync(world.holdFile('issue'), '');
+  const first = start('run', '--notes', 'notes.json');
+  await until('the first crew', () => world.effects().length > 0);
+  const second = await castoff('run', '--notes', 'notes.json');
+  assert.equal(second.code, 1);
+  assert.match(second.output, new RegExp(`another crew is running \\(process ${first.child.pid}\\)`));
+  assert.match((await castoff('status')).output, new RegExp(`running \\(process ${first.child.pid}\\)`));
+  assert.deepEqual(world.effects(), ['start issue']);
+});
+
+test('takes no new note when the disk is nearly full', async () => {
+  const lines: string[] = [];
+  await runCrew({ root, notes: [world.note('first')], say: (line) => lines.push(line), freeBytes: () => 3 * 1024 ** 3 });
+  assert.match(lines.at(-1)!, /stopped: less than 4 GB of free disk \(3\.0 GB\)/);
+  assert.match(events().at(-1).result.reason, /less than 4 GB/);
+  assert.deepEqual(world.effects(), []);
+});
+
+test('bad commands and bad notes files say what is wrong', async () => {
+  assert.match((await castoff('status')).output, /no crew has run here yet/);
+  for (const args of [[], ['run'], ['dance'], ['status', '--notes', 'notes.json']]) {
+    const { code, output } = await castoff(...args);
+    assert.equal(code, 1);
+    assert.match(output, /Usage:/);
+  }
+  writeFileSync(join(root, 'bad.json'), '[{}]');
+  assert.match((await castoff('run', '--notes', 'bad.json')).output, /note 1 has a bad id/);
+  assert.ok(!existsSync(join(root, '.castoff')));
+});
