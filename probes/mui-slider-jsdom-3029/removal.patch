@@ -1,5 +1,5 @@
 diff --git a/packages/mui-material/src/Slider/Slider.test.js b/packages/mui-material/src/Slider/Slider.test.js
-index d5a08e3..60ee3e7 100644
+index d5a08e3..e12665a 100644
 --- a/packages/mui-material/src/Slider/Slider.test.js
 +++ b/packages/mui-material/src/Slider/Slider.test.js
 @@ -1133,44 +1133,41 @@ describe.skipIf(!supportsTouch())('<Slider />', () => {
@@ -11,7 +11,7 @@ index d5a08e3..60ee3e7 100644
 -      'should not respond to drag events after becoming disabled',
 -      function test() {
 -        const { setProps, container } = render(<Slider defaultValue={0} />);
-+    it('should not respond to drag events after becoming disabled', async () => {
++    it('should not respond to drag events after becoming disabled', async function test() {
 +      const { setProps, container } = render(<Slider defaultValue={0} />);
  
 -        stub(container.firstChild, 'getBoundingClientRect').callsFake(() => ({
@@ -69,7 +69,7 @@ index d5a08e3..60ee3e7 100644
  
 -    // TODO: Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released.
 -    it.skipIf(isJsdom())('is not focused (visibly) after becoming disabled', function test() {
-+    it('is not focused (visibly) after becoming disabled', async () => {
++    it('is not focused (visibly) after becoming disabled', async function test() {
        const { setProps } = render(<Slider defaultValue={0} />);
  
        const thumb = screen.getByRole('slider');
