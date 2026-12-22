@@ -89,7 +89,7 @@ export class Clock {
       from: stretches[0]!.from,
       to: this.#last,
       stretches,
-      longest: stretches.reduce((best, stretch) => (stretch.to - stretch.from > best.to - best.from ? stretch : best)),
+      longest: stretches.reduce((best, stretch) => (stretch.to - stretch.from > best.to - best.from ? stretch : best), stretches[0]!),
       bestWorkingMs,
       workingMs: sum(({ workingMs }) => workingMs),
       waitingMs: sum(({ waitingMs }) => waitingMs),
