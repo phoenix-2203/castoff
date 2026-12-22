@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { runProbe } from '../src/judge.ts';
+import { runBothVersions, runProbe } from '../src/judge.ts';
 import type { ProbeOptions } from '../src/judge.ts';
 import { decideVerdict } from '../src/verdict.ts';
 import { startRegistry } from './registry.ts';
@@ -16,9 +16,9 @@ let options: ProbeOptions;
 
 before(async () => {
   mkdirSync(parentDir);
-  registry = await startRegistry(join(temp, 'registry'), 'buggy', {
-    '1.0.0': 'exports.broken = true;',
-    '2.0.0': 'exports.broken = false;',
+  registry = await startRegistry(join(temp, 'registry'), {
+    buggy: { '1.0.0': 'exports.broken = true;', '2.0.0': 'exports.broken = false;' },
+    helper: { '3.1.0': `exports.version = '3.1.0';`, '3.2.0': `exports.version = '3.2.0';` },
   });
   options = { parentDir, registry: registry.url };
 });
@@ -46,6 +46,27 @@ test('runs three times per version, and the exit codes give a verdict', async ()
     cannotTest: null,
   } as const;
   assert.equal(decideVerdict(facts, { old, current }).verdict, 'healed');
+});
+
+describe('extra packages', () => {
+  test('are installed at the same exact version for the old and the current run', async () => {
+    const probe = `import buggy from 'buggy';
+      import helper from 'helper';
+      console.log('helper', helper.version);
+      process.exit(buggy.broken ? 1 : 0);`;
+    const request = { packageName: 'buggy', extraPackages: { helper: '3.1.0' }, probe };
+    const { old, current } = await runBothVersions(request, { old: '1.0.0', current: '2.0.0' }, options);
+    assert.deepEqual(old.map((run) => [run.exitCode, run.output]), Array(3).fill([1, 'helper 3.1.0\n']));
+    assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, 'helper 3.1.0\n']));
+  });
+
+  test('follow the same name and version checks', async () => {
+    const withExtras = (extraPackages: Record<string, string>) =>
+      runProbe({ packageName: 'buggy', version: '1.0.0', extraPackages, probe: '' }, options);
+    await assert.rejects(withExtras({ '../evil': '1.0.0' }), /not an npm package name: \.\.\/evil/);
+    await assert.rejects(withExtras({ helper: '^3.1.0' }), /not an exact version: \^3\.1\.0/);
+    await assert.rejects(withExtras({ buggy: '2.0.0' }), /cannot also be an extra/);
+  });
 });
 
 describe('safety limits', () => {

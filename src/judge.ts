@@ -3,11 +3,14 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RUNS_PER_VERSION } from './verdict.ts';
+import type { VersionPick } from './versions.ts';
 
 export interface ProbeRequest {
   packageName: string;
   /** An exact version, never a range. */
   version: string;
+  /** More packages the probe needs, each at an exact version. */
+  extraPackages?: Readonly<Record<string, string>>;
   /** Source of the probe, an ES module. Exit 0 = bug absent, 1 = bug present, 2 = could not tell. */
   probe: string;
 }
@@ -45,15 +48,33 @@ process.on('uncaughtException', (error) => {
 });
 `;
 
+/** Runs the probe on the old and the current version. Only that one version differs: the extras stay the same. */
+export async function runBothVersions(
+  request: Omit<ProbeRequest, 'version'>,
+  versions: VersionPick,
+  options: ProbeOptions = {},
+): Promise<{ old: ProbeRun[]; current: ProbeRun[] }> {
+  return {
+    old: await runProbe({ ...request, version: versions.old }, options),
+    current: await runProbe({ ...request, version: versions.current }, options),
+  };
+}
+
 /**
  * Installs one package version in a fresh folder and runs the probe three times.
  * Throws when the install fails. The folder is always deleted.
  */
 export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}): Promise<ProbeRun[]> {
-  const { packageName, version, probe } = request;
+  const { packageName, version, extraPackages = {}, probe } = request;
+  if (Object.hasOwn(extraPackages, packageName)) {
+    throw new Error(`${packageName} is the package under test, it cannot also be an extra`);
+  }
+  const dependencies = { [packageName]: version, ...extraPackages };
   // Names can come from a model. Refuse anything npm could read as a URL, path or range.
-  if (!PACKAGE_NAME.test(packageName)) throw new Error(`not an npm package name: ${packageName}`);
-  if (!EXACT_VERSION.test(version)) throw new Error(`not an exact version: ${version}`);
+  for (const [name, wanted] of Object.entries(dependencies)) {
+    if (!PACKAGE_NAME.test(name)) throw new Error(`not an npm package name: ${name}`);
+    if (!EXACT_VERSION.test(wanted)) throw new Error(`not an exact version: ${wanted}`);
+  }
 
   // The real path, because --allow-fs-read does not follow the macOS /var link.
   const root = await realpath(await mkdtemp(join(options.parentDir ?? tmpdir(), 'castoff-')));
@@ -62,14 +83,12 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
     const dir = join(root, 'probe');
     await mkdir(home);
     await mkdir(dir);
-    await writeFile(
-      join(dir, 'package.json'),
-      JSON.stringify({ private: true, dependencies: { [packageName]: version } }),
-    );
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true, dependencies }));
     await writeFile(join(dir, 'guard.mjs'), GUARD);
     await writeFile(join(dir, 'probe.mjs'), probe);
 
-    await install(dir, home, `${packageName}@${version}`, options);
+    const specs = Object.entries(dependencies).map(([name, wanted]) => `${name}@${wanted}`);
+    await install(dir, home, specs.join(' '), options);
 
     const runs: ProbeRun[] = [];
     for (let i = 0; i < RUNS_PER_VERSION; i++) {

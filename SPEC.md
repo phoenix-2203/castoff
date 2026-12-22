@@ -15,7 +15,7 @@ A closed issue is only a hint. It proves nothing.
 ## Words
 
 - **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
-- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2.
+- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for the old and current runs.
 - **Old version:** the highest stable version published before the fix. **Current version:** the one the project's own files ask for.
 
 ## Verdicts

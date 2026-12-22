@@ -12,45 +12,48 @@ export interface FakeRegistry {
   close(): Promise<void>;
 }
 
-/** A local npm registry with one package. `versions` maps each version to its index.js. */
+/** A local npm registry. `packages` maps each name to its versions, and each version to its index.js. */
 export async function startRegistry(
   workDir: string,
-  name: string,
-  versions: Record<string, string>,
+  packages: Record<string, Record<string, string>>,
 ): Promise<FakeRegistry> {
   const tarballs = new Map<string, Buffer>();
-  for (const [version, source] of Object.entries(versions)) {
-    const dir = join(workDir, version, 'package');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.js'), source);
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest(name, version)));
-    const file = join(workDir, `${version}.tgz`);
-    execFileSync('tar', ['-czf', file, '-C', join(workDir, version), 'package']);
-    tarballs.set(`/${version}.tgz`, readFileSync(file));
+  for (const [name, versions] of Object.entries(packages)) {
+    for (const [version, source] of Object.entries(versions)) {
+      const dir = join(workDir, name, version, 'package');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'index.js'), source);
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest(name, version)));
+      const file = join(workDir, name, `${version}.tgz`);
+      execFileSync('tar', ['-czf', file, '-C', join(workDir, name, version), 'package']);
+      tarballs.set(`/${name}/${version}.tgz`, readFileSync(file));
+    }
   }
 
   const authorizations: string[] = [];
   let url = '';
+  const describePackage = (name: string, versions: Record<string, string>) => ({
+    name,
+    'dist-tags': {},
+    versions: Object.fromEntries(
+      Object.keys(versions).map((version) => {
+        const path = `/${name}/${version}.tgz`;
+        const integrity = createHash('sha512').update(tarballs.get(path)!).digest('base64');
+        const dist = { tarball: new URL(path, url).href, integrity: `sha512-${integrity}` };
+        return [version, { ...manifest(name, version), hasInstallScript: true, dist }];
+      }),
+    ),
+  });
   const server = createServer((request, response) => {
     if (request.headers.authorization !== undefined) authorizations.push(request.headers.authorization);
-    const tarball = tarballs.get(request.url ?? '');
+    const path = request.url ?? '';
+    const tarball = tarballs.get(path);
+    const versions = packages[path.slice(1)];
     if (tarball !== undefined) {
       response.end(tarball);
-    } else if (request.url === `/${name}`) {
+    } else if (versions !== undefined) {
       response.setHeader('content-type', 'application/json');
-      response.end(
-        JSON.stringify({
-          name,
-          'dist-tags': {},
-          versions: Object.fromEntries(
-            Object.keys(versions).map((version) => {
-              const integrity = createHash('sha512').update(tarballs.get(`/${version}.tgz`)!).digest('base64');
-              const dist = { tarball: `${url}${version}.tgz`, integrity: `sha512-${integrity}` };
-              return [version, { ...manifest(name, version), hasInstallScript: true, dist }];
-            }),
-          ),
-        }),
-      );
+      response.end(JSON.stringify(describePackage(path.slice(1), versions)));
     } else {
       response.statusCode = 404;
       response.end('{}');
