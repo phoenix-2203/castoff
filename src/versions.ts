@@ -23,7 +23,8 @@ export function pickVersions(
   });
 
   const fixTime = parseDate(fixedAt);
-  const old = stable.filter(({ time }) => time < fixTime).sort((a, b) => b.time - a.time)[0];
+  // The highest, not the newest: an older major line can get a patch after the latest release.
+  const old = stable.filter(({ time }) => time < fixTime).sort((a, b) => compare(b.parts, a.parts))[0];
   if (old === undefined) throw new Error(`no stable release was published before the fix on ${fixedAt}`);
 
   const accepts = parseWanted(wanted);

@@ -29,14 +29,15 @@ describe('old version', () => {
     assert.equal(old(published, '2026-02-01T00:00:00Z'), '1.0.0');
   });
 
-  test('goes by publish date, not by number or order in the list', () => {
+  test('is the highest before the fix, not a later patch of an older line', () => {
     const published = {
-      '1.9.1': '2026-01-20T00:00:00Z',
       '1.10.0': '2026-01-10T00:00:00Z',
       '1.9.0': '2026-01-01T00:00:00Z',
+      '1.9.1': '2026-01-20T00:00:00Z',
+      '0.8.7': '2026-01-25T00:00:00Z',
       ...after,
     };
-    assert.equal(old(published, '2026-02-01T00:00:00Z'), '1.9.1');
+    assert.equal(old(published, '2026-02-01T00:00:00Z'), '1.10.0');
   });
 
   test('a release at the moment of the fix is not before it', () => {
