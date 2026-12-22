@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   agentStep,
   createOmega,
@@ -41,6 +40,7 @@ import type { Decision, IssueFacts } from './verdict.ts';
 import { pickVersions } from './versions.ts';
 import type { VersionPick } from './versions.ts';
 import { NoteClock, WaitError } from './waiting.ts';
+import { errorText, work } from './work.ts';
 
 export interface CrewContext {
   /** The project folder. */
@@ -128,28 +128,12 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   const probeFile = join(context.runDir, 'probes', note.id, 'probe.mjs');
   const patchFile = join(context.runDir, 'probes', note.id, 'removal.patch');
 
-  /** Logs a step, and tries it again after a wait when a limit or the network stopped it. */
-  const work = async <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> => {
-    const about = { noteId: note.id, role };
-    log.write({ ...about, event: 'step_start' });
-    for (;;) {
-      try {
-        const { output, summary } = await action();
-        log.write({ ...about, event: 'step_done', result: summary });
-        return output;
-      } catch (error) {
-        if (error instanceof WaitError && !signal.aborted) {
-          log.write({ ...about, event: 'held_up', result: error.message });
-          clock.stop();
-          await log.wait(error.reason, () => sleep(context.waitMs), about);
-          clock.start();
-          continue;
-        }
-        log.write({ ...about, event: 'step_failed', result: errorText(error) });
-        throw error;
-      }
-    }
-  };
+  /** Does one step of this note. Waiting stops the note's own clock. */
+  const workOn = <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> =>
+    work(
+      { log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait: (waits) => (waits ? clock.stop() : clock.start()) },
+      action,
+    );
 
   const step = <Name extends ToolStepName>(
     name: Name,
@@ -167,7 +151,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
         execute: async (nodes: JsonObject) => {
           const outputs = Object.entries(nodes as Record<string, { content?: JsonValue } | null>);
           const done = Object.fromEntries(outputs.map(([id, output]) => [id, output?.content]));
-          return (await work(role, () => action(done as unknown as Outputs & { reader: string }))) as unknown as JsonObject;
+          return (await workOn(role, () => action(done as unknown as Outputs & { reader: string }))) as unknown as JsonObject;
         },
       }),
       { inputFrom: 'nodes' },
@@ -294,7 +278,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   });
 
   const model = new TirionModelProvider((prompt, stop) =>
-    work('reader', async () => {
+    workOn('reader', async () => {
       const answer = await askTirion(prompt, { workDir, timeoutMs: READER_MS, signal: stop ?? signal });
       return { output: answer, summary: answer };
     }),
@@ -432,8 +416,4 @@ function explainGate(done: Partial<Outputs>, publication: Publication | null): s
 
 function failure(reason: string): NoteResult {
   return { verdict: 'error', reason, patch: null, remarks: null, gate: null };
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

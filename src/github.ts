@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import { run } from './process.ts';
-import { commandError } from './waiting.ts';
+import type { RunResult } from './process.ts';
+import { commandError, WaitError } from './waiting.ts';
 
 export interface GitHubOptions {
   signal?: AbortSignal | undefined;
@@ -21,7 +22,14 @@ export async function gh(path: string, options: GitHubOptions = {}): Promise<str
   const args = ['api', path];
   if (raw) args.push('--header', 'Accept: application/vnd.github.raw+json');
   if (body !== undefined) args.push('--method', method, '--input', '-');
-  const result = await run('gh', args, {
+  const result = await runGh(args, signal, body);
+  if (result.exitCode === 0) return result.stdout;
+  if (optional && result.stderr.includes('HTTP 404')) return null;
+  throw commandError(`gh api ${path}`, result.timedOut ? 'timed out' : result.stderr);
+}
+
+function runGh(args: readonly string[], signal: AbortSignal | undefined, body?: unknown): Promise<RunResult> {
+  return run('gh', args, {
     cwd: tmpdir(),
     env: ourEnv(),
     timeoutMs: COMMAND_TIMEOUT_MS,
@@ -29,9 +37,39 @@ export async function gh(path: string, options: GitHubOptions = {}): Promise<str
     maxOutput: Infinity,
     ...(body === undefined ? {} : { stdin: JSON.stringify(body) }),
   });
-  if (result.exitCode === 0) return result.stdout;
-  if (optional && result.stderr.includes('HTTP 404')) return null;
-  throw commandError(`gh api ${path}`, result.timedOut ? 'timed out' : result.stderr);
+}
+
+/** Asks for many things in one call. A part that does not exist is null, and does not fail the rest. */
+export async function ghGraphql<T>(query: string, signal?: AbortSignal): Promise<Record<string, T | null>> {
+  const result = await runGh(['api', 'graphql', '--input', '-'], signal, { query });
+  // gh fails when any part is missing, and prints the whole answer all the same.
+  const answer = result.stdout.startsWith('{') ? (JSON.parse(result.stdout) as { data?: Record<string, T | null> | null }) : {};
+  if (answer.data) return answer.data;
+  throw commandError('gh api graphql', result.timedOut ? 'timed out' : result.output);
+}
+
+export interface CodeHit {
+  path: string;
+  repository: { nameWithOwner: string; isFork: boolean };
+  /** The pieces of the file that matched. */
+  textMatches: { fragment: string }[];
+}
+
+/** GitHub allows 10 code searches a minute. */
+const SEARCH_WAIT_MS = 65_000;
+
+/**
+ * Finds files with `gh search code`, which quotes a term with spaces by itself. Null when GitHub cannot answer this
+ * query at all, which happens when its words are too common.
+ */
+export async function ghSearchCode(terms: readonly string[], language: string, signal?: AbortSignal): Promise<CodeHit[] | null> {
+  const fields = 'path,repository,textMatches';
+  const result = await runGh(['search', 'code', ...terms, '--language', language, '--limit', '100', '--json', fields], signal);
+  if (result.exitCode === 0) return JSON.parse(result.stdout) as CodeHit[];
+  if (result.stderr.includes('too many shards failed')) return null;
+  const error = commandError('gh search code', result.timedOut ? 'timed out' : result.stderr);
+  if (error instanceof WaitError && error.reason === 'usage or rate limit') throw new WaitError(error.reason, 'gh search code', SEARCH_WAIT_MS);
+  throw error;
 }
 
 /** The same, for an answer that is JSON. */

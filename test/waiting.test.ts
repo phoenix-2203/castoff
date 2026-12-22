@@ -31,6 +31,11 @@ describe('commandError', () => {
     }
   });
 
+  test('waits for a service that is down', () => {
+    assert.equal(reasonOf('gh: Bad Gateway (HTTP 502)'), 'the service is down');
+    assert.equal(reasonOf('npm error code E503'), 'the service is down');
+  });
+
   test('does not wait for anything else', () => {
     for (const message of ['gh: Not Found (HTTP 404)', 'npm error code ETARGET', 'issue 429 is broken', '']) {
       assert.equal(reasonOf(message), null, message);
