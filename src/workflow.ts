@@ -284,6 +284,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       workflowEdge('check', 'merge', { condition: { path: 'output.content.status', equals: 'passed' } }),
       workflowEdge('check', 'repair', { condition: { path: 'output.content.status', equals: 'failed' } }),
       workflowEdge('check', 'result', { condition: { path: 'output.content.status', equals: 'missing' } }),
+      workflowEdge('check', 'result', { id: 'check-blocked', condition: { path: 'output.content.status', equals: 'blocked' } }),
       ...either('repair', { path: 'output.content.probe', truthy: true }, 'rejudge', 'result'),
       ...either('rejudge', { path: 'output.content.decision.verdict', equals: 'healed' }, 'publish_again', 'result'),
       ...either('publish_again', { path: 'output.content.publication', truthy: true }, 'check_again', 'result'),
@@ -417,10 +418,12 @@ function explainGate(done: Partial<Outputs>, publication: Publication | null): s
   if (first!.problem !== null) return `the pull request could not be opened: ${first!.problem}`;
   if (publication === null) return 'main already has this probe and patch';
   const commit = publication.commit.slice(0, 7);
-  if (end?.problem === null) return `merged, after SonarQube passed commit ${commit}`;
-  if (end !== undefined) return `SonarQube passed it, but it could not be merged: ${end.problem}`;
-  if ((again ?? check!).status === 'missing') return `SonarQube gave no result for commit ${commit} in time`;
-  const why = `SonarQube failed it (${(again ?? check!).problems.join('; ')})`;
+  if (end?.problem === null) return `merged, after SonarQube and the GitHub checks passed commit ${commit}`;
+  if (end !== undefined) return `everything passed, but it could not be merged: ${end.problem}`;
+  const { status, problems } = again ?? check!;
+  if (status === 'missing') return `there was no complete result for commit ${commit} in time`;
+  if (status === 'blocked') return `SonarQube passed it, but ${problems.join('; ')}`;
+  const why = `SonarQube failed it (${problems.join('; ')})`;
   if (again !== undefined) return `${why}, also after one repair`;
   if (repair!.probe === null) return `${why}, and the repair did not work: ${repair!.problem}`;
   if (rejudge!.decision.verdict !== 'healed') return `${why}, and the repaired probe gives ${rejudge!.decision.verdict}`;

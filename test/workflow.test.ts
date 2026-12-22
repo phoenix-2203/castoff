@@ -66,7 +66,7 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
       pull: 1,
       url: 'https://github.com/phoenix-2203/castoff/pull/1',
       merged: true,
-      says: 'merged, after SonarQube passed commit c1',
+      says: 'merged, after SonarQube and the GitHub checks passed commit c1',
     },
   });
   assert.deepEqual(stepsDone(), [...TO_REMOVER, 'branch', 'pull', 'merge']);
@@ -112,7 +112,7 @@ describe('when SonarQube does not pass the pull request', () => {
 
   test('it is repaired once, judged again and merged at the new commit', async () => {
     const { merged, says, steps } = await gated({ sonar: ['ERROR', 'OK'] });
-    assert.deepEqual([merged, says], [true, 'merged, after SonarQube passed commit c2']);
+    assert.deepEqual([merged, says], [true, 'merged, after SonarQube and the GitHub checks passed commit c2']);
     assert.deepEqual(steps, ['branch', 'pull', 'repair', ...judged, 'push', 'merge']);
     const { commits, refs } = readOwnRepo(join(temp, 'world'));
     assert.match(commits[refs['main']!]!['probes/n/probe.mjs']!, /\/\/ repaired/);
@@ -132,13 +132,19 @@ describe('when SonarQube does not pass the pull request', () => {
     assert.deepEqual(steps, ['branch', 'pull', 'repair', ...judged]);
   });
 
+  test('a failed GitHub check leaves it open, without a repair', async () => {
+    const { merged, says, steps } = await gated({ sonar: ['TESTS_FAIL'] });
+    assert.deepEqual([merged, says], [false, 'SonarQube passed it, but the GitHub check "check" ended as failure']);
+    assert.deepEqual(steps, ['branch', 'pull']);
+  });
+
   test('a missing or old result leaves it open, without a repair', async () => {
     for (const says of ['NONE', 'OLD'] as const) {
       rmSync(join(temp, 'world'), { recursive: true, force: true });
       context.store = openStore(join(temp, says));
       const outcome = await gated({ sonar: [says] });
       assert.equal(outcome.merged, false);
-      assert.equal(outcome.says, 'SonarQube gave no result for commit c1 in time');
+      assert.equal(outcome.says, 'there was no complete result for commit c1 in time');
       assert.deepEqual(outcome.steps, ['branch', 'pull']);
     }
   });

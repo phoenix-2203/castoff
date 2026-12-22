@@ -127,7 +127,7 @@ describe('kill -9 after GitHub did it, before the crew could save that', () => {
       rmSync(world.holdAfterFile(step));
       const { code, output } = await castoff('run', '--notes', 'notes.json');
       assert.equal(code, 0, output);
-      assert.match(output, /second: healed[\s\S]*pull\/2, merged, after SonarQube passed/);
+      assert.match(output, /second: healed[\s\S]*pull\/2, merged, after SonarQube and the GitHub checks passed/);
       assert.deepEqual(done(), [...STEPS, ...STEPS]);
       const { pulls } = readOwnRepo(join(temp, 'world'));
       assert.deepEqual(pulls.map(({ merged }) => merged), [true, true]);

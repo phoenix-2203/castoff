@@ -97,6 +97,12 @@ describe('the SonarQube result', () => {
     assert.equal((await gate('CHECK_FAILS')).status, 'failed');
   });
 
+  test('the other GitHub checks must be there, be done and succeed too', async () => {
+    assert.deepEqual(await gate('TESTS_FAIL'), { status: 'blocked', problems: ['the GitHub check "check" ended as failure'] });
+    assert.equal((await gate('TESTS_RUN')).status, 'missing');
+    assert.equal((await gate('NO_TESTS')).status, 'missing');
+  });
+
   test('a lost network asks for a wait', async () => {
     process.env['SONAR_HOST_URL'] = 'http://127.0.0.1:1';
     await assert.rejects(readGate(1, 'c1'), WaitError);

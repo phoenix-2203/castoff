@@ -3,12 +3,15 @@ import { ghJson } from './github.ts';
 import { OWN_REPO } from './own-repo.ts';
 import { WaitError } from './waiting.ts';
 
-export type GateStatus = 'passed' | 'failed' | 'missing';
+/**
+ * `failed`: SonarQube failed it. `blocked`: SonarQube passed it, but another GitHub check did not.
+ * `missing`: there is no complete result for this commit in time. That is never a pass.
+ */
+export type GateStatus = 'passed' | 'failed' | 'blocked' | 'missing';
 
 export interface GateResult {
-  /** `missing`: SonarQube gave no result for this commit in time. That is never a pass. */
   status: GateStatus;
-  /** What SonarQube found, when it failed. */
+  /** What SonarQube found, or which checks did not succeed. */
   problems: string[];
 }
 
@@ -22,6 +25,8 @@ export interface GateWait {
 const PROJECT = 'phoenix-2203_castoff';
 /** The GitHub app that reports SonarQube Cloud's result on a commit. */
 const SONAR_APP_ID = 12526;
+/** GitHub Actions, which runs our own typecheck and tests. */
+const ACTIONS_APP_ID = 15368;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /** Waits for the result of one commit of a pull request in our own repo. */
@@ -36,8 +41,8 @@ export async function waitForGate(pull: number, commit: string, { signal, pollMs
 }
 
 /**
- * The result for exactly this commit, or null while there is none. It passes only when both agree:
- * SonarQube's record of the pull request, and its check on the commit in GitHub.
+ * The result for exactly this commit, or null while it is not complete. It passes only when all agree:
+ * SonarQube's record of the pull request, its check on the commit in GitHub, and every other check there.
  */
 export async function readGate(pull: number, commit: string, signal?: AbortSignal): Promise<GateResult | null> {
   const { pullRequests } = await sonar<{
@@ -46,18 +51,24 @@ export async function readGate(pull: number, commit: string, signal?: AbortSigna
   const record = pullRequests.find(({ key }) => key === String(pull));
   if (record?.commit?.sha !== commit) return null;
 
-  const { check_runs: checks } = await ghJson<{
-    check_runs: { app: { id: number }; status: string; conclusion: string | null; head_sha: string }[];
+  const { check_runs: allChecks } = await ghJson<{
+    check_runs: { app: { id: number }; name: string; status: string; conclusion: string | null; head_sha: string }[];
   }>(`repos/${OWN_REPO}/commits/${commit}/check-runs?per_page=100`, { signal });
-  const check = checks.find(({ app, head_sha: sha }) => app.id === SONAR_APP_ID && sha === commit);
-  if (check?.status !== 'completed') return null;
+  const checks = allChecks.filter(({ head_sha: sha }) => sha === commit);
+  const sonarCheck = checks.find(({ app }) => app.id === SONAR_APP_ID);
+  if (sonarCheck?.status !== 'completed') return null;
 
   const gate = record.status?.qualityGateStatus;
-  if (gate === 'OK' && check.conclusion === 'success') return { status: 'passed', problems: [] };
-  if (gate === 'ERROR' || check.conclusion === 'failure') {
+  if (gate === 'ERROR' || sonarCheck.conclusion === 'failure') {
     return { status: 'failed', problems: await readProblems(pull, signal) };
   }
-  return null;
+  if (gate !== 'OK' || sonarCheck.conclusion !== 'success') return null;
+
+  if (!checks.some(({ app }) => app.id === ACTIONS_APP_ID)) return null;
+  if (checks.some(({ status }) => status !== 'completed')) return null;
+  const bad = checks.filter(({ conclusion }) => conclusion !== 'success');
+  if (bad.length === 0) return { status: 'passed', problems: [] };
+  return { status: 'blocked', problems: bad.map(({ name, conclusion }) => `the GitHub check "${name}" ended as ${conclusion}`) };
 }
 
 /** Every failed condition, open issue and unreviewed hotspot of a pull request. */

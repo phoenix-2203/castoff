@@ -20,7 +20,7 @@ export interface OwnRepo {
 }
 
 /** What SonarQube says about the first commit, the second and so on. The last one goes for all later ones. */
-export type SonarPlan = ('OK' | 'ERROR' | 'NONE' | 'OLD' | 'CHECK_FAILS')[];
+export type SonarPlan = ('OK' | 'ERROR' | 'NONE' | 'OLD' | 'CHECK_FAILS' | 'TESTS_FAIL' | 'TESTS_RUN' | 'NO_TESTS')[];
 
 const repoFile = (dir: string) => join(dir, 'own-repo.json');
 const planFile = (dir: string) => join(dir, 'sonar-plan.json');
@@ -70,9 +70,10 @@ export function ownRepoGh(dir: string): string {
       } else if (method === 'GET' && (match = /^commits\\/(.+)\\/check-runs/.exec(path))) {
         const plan = JSON.parse(fs.readFileSync(${JSON.stringify(planFile(dir))}, 'utf8'));
         const says = plan[Number(match[1].slice(1)) - 1] ?? plan.at(-1);
-        const conclusion = says === 'OK' || says === 'OLD' ? 'success' : 'failure';
-        const others = { app: { id: 15368 }, status: 'completed', conclusion: 'success', head_sha: match[1] };
-        answer({ check_runs: [others, ...(says === 'NONE' ? [] : [{ app: { id: 12526 }, status: 'completed', conclusion, head_sha: match[1] }])] });
+        const checkRun = (id, name, conclusion) => ({ app: { id }, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion, head_sha: match[1] });
+        const tests = says === 'NO_TESTS' ? [] : [checkRun(15368, 'check', { TESTS_FAIL: 'failure', TESTS_RUN: null }[says] === undefined ? 'success' : { TESTS_FAIL: 'failure', TESTS_RUN: null }[says])];
+        const sonar = says === 'NONE' ? [] : [checkRun(12526, 'SonarCloud Code Analysis', ['ERROR', 'CHECK_FAILS'].includes(says) ? 'failure' : 'success')];
+        answer({ check_runs: [...tests, ...sonar] });
       } else if (path === 'git/trees') {
         const files = { ...repo.commits[body.base_tree.slice(5)] };
         for (const { path, content } of body.tree) files[path] = content;
