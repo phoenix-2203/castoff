@@ -30,6 +30,12 @@ describe('findRemovalNotes', () => {
     assert.deepEqual(notesIn(`a(); // temporary, ${url}`), [`temporary, ${url}`]);
   });
 
+  test('stays fast on a line made to be slow', () => {
+    const start = Date.now();
+    notesIn(`${'*'.repeat(200_000)}\u2028\n${' /'.repeat(100_000)}\n{/*${'*/'.repeat(100_000)}`);
+    assert.ok(Date.now() - start < 1000);
+  });
+
   test('gives each link once', () => {
     assert.equal(notesIn(`// workaround for ${url}\na();\n// workaround for ${url}`).length, 1);
   });

@@ -66,16 +66,16 @@ function commentsOf(text: string): string[] {
   const comments: string[] = [];
   let block: string[] = [];
   for (const line of [...text.split('\n'), '']) {
-    const whole = /^(?:\{?\/\*+|\*+\/?|\/\/+)(.*)$/.exec(line.trim());
-    if (whole !== null) {
-      block.push(withoutEnd(whole[1]!));
+    const trimmed = line.trim();
+    if (/^(?:\/\/|\*|\{?\/\*)/.test(trimmed)) {
+      block.push(withoutEnd(trimmed.replace(/^[{/*]+/, '')));
       continue;
     }
     comments.push(block.join('\n').trim());
     block = [];
     // The space keeps the // of a link in code from looking like a comment.
-    const end = /\s\/[/*](.*)$/.exec(line);
-    if (end !== null) comments.push(withoutEnd(end[1]!));
+    const end = line.search(/\s\/[/*]/);
+    if (end !== -1) comments.push(withoutEnd(line.slice(end + 3)));
   }
   return comments.filter((comment) => comment !== '');
 }
