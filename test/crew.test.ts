@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
@@ -11,6 +11,7 @@ import { runCrew } from '../src/crew.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld } from './crew-fakes.ts';
 import { installFakes } from './fakes.ts';
+import { madeUpNight } from './made-up-night.ts';
 import { readOwnRepo, startSonar } from './own-repo-fake.ts';
 import type { FakeSonar } from './own-repo-fake.ts';
 
@@ -169,6 +170,22 @@ test('a pkill planted in PATH is never run', async () => {
   assert.equal(code, 0, output);
   assert.doesNotMatch(output, /could not check for a Tirion left over/);
   assert.ok(!existsSync(planted));
+});
+
+test('castoff clock reads a run from its log alone, and only from the runs folder', async () => {
+  const save = (dir: string, night: Parameters<typeof madeUpNight>[0]) => {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, 'night.jsonl'), madeUpNight(night).map((line) => `${JSON.stringify(line)}\n`).join(''));
+  };
+  save('runs/good', [{ work: 400 }]);
+  save('elsewhere', [{ work: 400 }]);
+  symlinkSync(join(root, 'elsewhere'), join(root, 'runs/link'));
+  for (const name of ['good', 'runs/good']) {
+    const { code, output } = await castoff('clock', name);
+    assert.equal(code, 0, output);
+    assert.match(output, /^start: 2026-12-22 21:00:00 UTC\n[\s\S]*\nPASS: .* is 6 h 40 min/);
+  }
+  for (const name of ['../elsewhere', 'link', '.']) assert.match((await castoff('clock', name)).output, /not a run in the runs folder/);
 });
 
 test('takes no new note when the disk is nearly full', async () => {

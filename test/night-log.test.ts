@@ -48,6 +48,38 @@ test('beats every 5 minutes until stopped', () => {
   assert.deepEqual(eventsOf(log), ['start', 'heartbeat', 'heartbeat', 'stop']);
 });
 
+test('logs a gap when the Mac slept, and starts the clock again', () => {
+  const log = NightLog.start(runsDir);
+  log.write({ noteId: 'n', role: 'judge', event: 'step_start' });
+  // One heartbeat at a time, because a mocked tick moves the date only once.
+  for (let i = 0; i < 4; i++) mock.timers.tick(5 * MINUTE);
+  assert.equal(log.workingMs, 20 * MINUTE);
+  mock.timers.tick(60 * MINUTE);
+  const lines = linesOf(log).map((line) => JSON.parse(line));
+  const gap = lines.find(({ event }) => event === 'gap');
+  assert.equal(gap.result.reason, 'the Mac slept');
+  assert.ok(gap.result.ms >= 60 * MINUTE);
+  assert.ok(log.workingMs < 20 * MINUTE);
+  log.stop();
+});
+
+test('the start line says how the run was started, and the folder can have a label', () => {
+  const log = NightLog.start(runsDir, { label: 'rehearsal-', result: { rehearsal: true } });
+  log.stop();
+  assert.equal(relative(runsDir, log.file), join('rehearsal-2026-12-22T22-00-00.000Z', 'night.jsonl'));
+  assert.deepEqual(JSON.parse(linesOf(log)[0]!).result, { rehearsal: true });
+});
+
+test('after a resume the clock starts again', () => {
+  const killed = NightLog.start(runsDir);
+  killed.write({ noteId: 'n', role: 'judge', event: 'step_start' });
+  mock.timers.tick(4 * MINUTE);
+  const log = NightLog.resume(killed.file);
+  assert.equal(log.workingMs, 0);
+  log.stop();
+  killed.stop();
+});
+
 test('logs a wait, its reason and its length, also when the wait fails', async () => {
   const log = NightLog.start(runsDir);
   const about = { noteId: 'mui-1', role: 'prover' };

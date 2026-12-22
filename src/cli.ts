@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { describeClock, readClock } from './clock.ts';
 import { crewStatus, runCrew } from './crew.ts';
 import { readNotesFile } from './notes.ts';
+import { readRun } from './runs.ts';
 
 const USAGE = `Usage:
   castoff run --notes <file>   work through the notes, or continue a run that was stopped
                                (the file must be inside the project folder)
-  castoff status               show each note and its verdict`;
+  castoff status               show each note and its verdict
+  castoff clock <run>          work out the strict clock of a run from its night log alone`;
 
 try {
   const { values, positionals } = parseArgs({ options: { notes: { type: 'string' } }, allowPositionals: true });
@@ -14,6 +17,8 @@ try {
   const root = process.cwd();
   if (command === 'run' && values.notes !== undefined && rest.length === 0) {
     await runCrew({ root, notes: readNotesFile(root, values.notes), say: console.log });
+  } else if (command === 'clock' && rest.length === 1 && values.notes === undefined) {
+    for (const line of describeClock(readClock(readRun(root, rest[0]!).lines))) console.log(line);
   } else if (command === 'status' && values.notes === undefined && rest.length === 0) {
     for (const line of await crewStatus(root)) console.log(line);
   } else {

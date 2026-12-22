@@ -63,6 +63,18 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 `runs/<start time>/night.jsonl`: one JSON line per event, with an ISO time, note id, role, event and result. Never edited afterwards. Includes start, resume, every wait and its reason, a heartbeat every 5 minutes, and stop. Waiting time is reported separately from working time.
 
+## The strict clock
+
+The aim is 6 hours unattended. The rules do not say whether waiting or a restart counts, so neither does.
+
+- **Working time:** a note, a search or a check is in progress. Waiting for a usage limit, a rate limit or the network is waiting time. The rest is neither.
+- **Gap:** more than 10 minutes between two heartbeats, which means the Mac slept. It is logged, and none of it counts.
+- A restart or a gap starts the clock again. Waiting only pauses it.
+- While the model is limited, the crew does useful work that needs no model: searching, reading issue states, choosing versions, running probes already written, watching pull requests. It never invents work to fill time.
+- The run stops taking new notes only after 7 hours of working time in one process (`--work-hours`), or at `--stop-at <local time>`, which is a hard limit.
+- macOS `caffeinate -ims -w <pid>` runs beside the crew. Commands get an empty stdin, so nobody can answer them.
+- `castoff clock <run>` works all of this out from the log alone. It says PASS only when one stretch without a restart or gap holds at least 6 hours of working time.
+
 ## Limits and failures
 
 - Usage or rate limit: log it, wait, try again. Never fail the note for this.
