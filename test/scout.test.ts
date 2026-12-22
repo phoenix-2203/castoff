@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { NightLog } from '../src/night-log.ts';
 import { parseNotes } from '../src/notes.ts';
 import { Scout } from '../src/scout.ts';
+import type { QueuedNote } from '../src/scout.ts';
 import { SCOUT_QUERIES } from '../src/scout-queries.ts';
 import { installFakes } from './fakes.ts';
 
@@ -85,6 +86,14 @@ const createScout = (terms: string[] = ['one']) =>
     queries: terms.map((term) => ({ terms: [term], language: 'TypeScript' })),
     searchEveryMs: 0,
   });
+/** Does one search and returns the notes it kept. */
+async function next(scout: Scout): Promise<QueuedNote[]> {
+  let notes: QueuedNote[] = [];
+  await scout.next(async (found) => {
+    notes = found;
+  });
+  return notes;
+}
 const lastSummary = () =>
   readFileSync(log.file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast(({ event }) => event === 'step_done').result;
 
@@ -103,7 +112,7 @@ test('takes real notes and says why it dropped the rest', async () => {
     { repo: 'o/vendored', path: 'vendor/a.ts' },
   ]);
   const scout = createScout();
-  const notes = await scout.next();
+  const notes = await next(scout);
   assert.deepEqual(notes.map(({ repo, rank }) => [repo, rank]), [['o/good', 11], ['o/old', 1]]);
   assert.deepEqual(parseNotes(JSON.stringify(notes)).map(({ text }) => text), [`workaround for ${link(7)}`, `remove once ${link(7)} is fixed`]);
   assert.deepEqual(lastSummary(), {
@@ -124,26 +133,26 @@ test('takes real notes and says why it dropped the rest', async () => {
 
 test('takes at most three notes about one bug', async () => {
   use([1, 2, 3, 4].map((i) => ({ repo: `o/r${i}`, comment: `workaround ${i} for ${link(7)}` })));
-  assert.equal((await createScout().next()).length, 3);
+  assert.equal((await next(createScout())).length, 3);
   assert.deepEqual(lastSummary().dropped, { 'more than 3 notes about one bug': 1 });
 });
 
 test('goes on after a stop without looking at anything twice', async () => {
   use([{ repo: 'o/good' }]);
   const first = createScout(['one', 'two']);
-  assert.equal((await first.next()).length, 1);
+  assert.equal((await next(first)).length, 1);
   writeFileSync(join(temp, 'calls'), '');
 
   const second = createScout(['one', 'two']);
   assert.equal(second.isDone, false);
-  assert.deepEqual(await second.next(), []);
+  assert.deepEqual(await next(second), []);
   assert.equal(second.isDone, true);
   assert.equal(readFileSync(join(temp, 'calls'), 'utf8'), 'search code\n');
 });
 
 test('waits for a rate limit and then finishes the same search', async () => {
   use([{ repo: 'o/good' }], { failsOnce: 'gh: API rate limit exceeded (HTTP 403)' });
-  assert.equal((await createScout().next()).length, 1);
+  assert.equal((await next(createScout())).length, 1);
   const events = readFileSync(log.file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line).event);
   assert.deepEqual(events, ['start', 'step_start', 'held_up', 'wait', 'wait_end', 'step_done']);
 });
@@ -151,8 +160,16 @@ test('waits for a rate limit and then finishes the same search', async () => {
 test('a search that GitHub cannot answer finds nothing, and does not stop the rest', async () => {
   use([{ repo: 'o/good' }]);
   const scout = createScout(['too common', 'two']);
-  assert.deepEqual(await scout.next(), []);
-  assert.equal((await scout.next()).length, 1);
+  assert.deepEqual(await next(scout), []);
+  assert.equal((await next(scout)).length, 1);
+});
+
+test('a stop before the notes are kept does the search again', async () => {
+  use([{ repo: 'o/good' }]);
+  await assert.rejects(createScout().next(() => Promise.reject(new Error('killed'))), /killed/);
+  const again = createScout();
+  assert.equal(again.isDone, false);
+  assert.equal((await next(again)).length, 1);
 });
 
 test('no search is in the list twice', () => {

@@ -57,8 +57,10 @@ export async function fillQueue({ root, target, say, ...options }: FillOptions):
   let queue = readQueue(root);
   while (queue.length < target && !scout.isDone) {
     const before = queue.length;
-    queue = addToQueue(queue, await scout.next());
-    await saveQueue(root, queue);
+    await scout.next(async (found) => {
+      queue = addToQueue(queue, found);
+      await saveQueue(root, queue);
+    });
     if (queue.length > before) say(`${queue.length} notes`);
   }
   await saveQueue(root, queue);

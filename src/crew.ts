@@ -215,8 +215,10 @@ class Crew {
 
   async #search(scout: Scout): Promise<void> {
     try {
-      this.#queue = addToQueue(this.#queue, await scout.next());
-      await saveQueue(this.#options.root, this.#queue);
+      await scout.next(async (found) => {
+        this.#queue = addToQueue(this.#queue, found);
+        await saveQueue(this.#options.root, this.#queue);
+      });
     } catch {
       // The Scout has logged it. The next search goes on without this one.
     }

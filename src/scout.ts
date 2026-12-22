@@ -81,8 +81,11 @@ export class Scout {
     return this.#state.done >= this.#queries.length;
   }
 
-  /** Does the next search and looks at everything it found. */
-  async next(): Promise<QueuedNote[]> {
+  /**
+   * Does the next search and looks at everything it found. The notes are kept before the search counts as done, so
+   * a kill in between only means that the same search is done again.
+   */
+  async next(keep: (notes: QueuedNote[]) => Promise<void>): Promise<void> {
     const query = this.#queries[this.#state.done]!;
     const { log, waitMs, signal } = this.#options;
     const checked = new Map<string, QueuedNote | string>();
@@ -98,8 +101,8 @@ export class Scout {
       });
       return this.#take(query, leads, checked);
     });
+    await keep(notes);
     await saveFile(this.#options.stateFile, JSON.stringify({ ...this.#state, seen: [...this.#seen], texts: [...this.#texts] }));
-    return notes;
   }
 
   async #search({ terms, language }: ScoutQuery): Promise<Lead[]> {
