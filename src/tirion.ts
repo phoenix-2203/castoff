@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from '@future-agi/omega-core';
 import { run } from './process.ts';
 import { commandError } from './waiting.ts';
 
 export interface TirionOptions {
+  /** Temp folder of the crew. Its path is in Tirion's arguments, which is how a leftover Tirion is found. */
+  workDir: string;
   timeoutMs: number;
   signal?: AbortSignal;
 }
@@ -16,8 +17,8 @@ const GRACE_MS = 15_000;
 const MAX_OUTPUT = 5_000_000;
 
 /** Asks Tirion in ask mode, which cannot change files. It runs in an empty folder. */
-export async function askTirion(prompt: string, { timeoutMs, signal }: TirionOptions): Promise<string> {
-  return withTempDir(async (temp) => {
+export async function askTirion(prompt: string, { workDir, timeoutMs, signal }: TirionOptions): Promise<string> {
+  return withTempDir(workDir, async (temp) => {
     const answerFile = join(temp, 'answer.txt');
     const cwd = await mkdtemp(join(temp, 'empty-'));
     const result = await run('tirion', tirionArgs('ask', timeoutMs, answerFile), {
@@ -33,8 +34,12 @@ export async function askTirion(prompt: string, { timeoutMs, signal }: TirionOpt
 }
 
 /** Lets Tirion change files in `dir`, started by Omega's subagent runner. Returns its closing message. */
-export async function editWithTirion(dir: string, prompt: string, { timeoutMs, signal }: TirionOptions): Promise<string> {
-  return withTempDir(async (temp) => {
+export async function editWithTirion(
+  dir: string,
+  prompt: string,
+  { workDir, timeoutMs, signal }: TirionOptions,
+): Promise<string> {
+  return withTempDir(workDir, async (temp) => {
     const answerFile = join(temp, 'answer.txt');
     // Omega passes HOME, PATH and a temp folder by itself, and nothing else of ours.
     const sandbox = new LocalSandbox({ mode: 'local', root: dir, env: { USER: process.env['USER'] ?? '' } });
@@ -105,8 +110,8 @@ function reportedError(stdout: string): string | null {
   }
 }
 
-async function withTempDir<T>(use: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(join(tmpdir(), 'castoff-tirion-'));
+async function withTempDir<T>(workDir: string, use: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(workDir, 'tirion-'));
   try {
     return await use(dir);
   } finally {

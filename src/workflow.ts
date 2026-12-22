@@ -190,7 +190,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
 
   const model = new TirionModelProvider((prompt, stop) =>
     work('reader', async () => {
-      const answer = await askTirion(prompt, { timeoutMs: READER_MS, signal: stop ?? signal });
+      const answer = await askTirion(prompt, { workDir, timeoutMs: READER_MS, signal: stop ?? signal });
       return { output: answer, summary: answer };
     }),
   );

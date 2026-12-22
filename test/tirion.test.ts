@@ -34,10 +34,10 @@ const hasPair = (args: string[], name: string, value: string) => args.some((arg,
 
 describe('headless Tirion', () => {
   const callers = {
-    ask: (prompt: string) => askTirion(prompt, { timeoutMs: 90_000 }),
+    ask: (prompt: string) => askTirion(prompt, { workDir: temp, timeoutMs: 90_000 }),
     build: (prompt: string) => {
       mkdirSync(join(temp, 'work'), { recursive: true });
-      return editWithTirion(join(temp, 'work'), prompt, { timeoutMs: 90_000 });
+      return editWithTirion(join(temp, 'work'), prompt, { workDir: temp, timeoutMs: 90_000 });
     },
   };
 
@@ -75,7 +75,7 @@ describe('headless Tirion', () => {
     test(`${mode}: stops when the note runs out of time`, async () => {
       use('setInterval(() => {}, 1000);');
       const signal = AbortSignal.timeout(300);
-      const options = { timeoutMs: 90_000, signal };
+      const options = { workDir: temp, timeoutMs: 90_000, signal };
       const running = mode === 'ask' ? askTirion('hi', options) : editWithTirion(temp, 'hi', options);
       await assert.rejects(running, { name: 'TimeoutError' });
     });

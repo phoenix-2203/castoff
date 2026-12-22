@@ -9,9 +9,9 @@ import type { TirionOptions } from './tirion.ts';
 /** Has Tirion take the workaround out of a copy of the file. Saves the change at `patchFile` and returns what Tirion said. */
 export async function writeRemovalPatch(
   { note, source, bug, patchFile }: { note: Note; source: string; bug: string; patchFile: string },
-  { workDir, ...options }: TirionOptions & { workDir: string },
+  options: TirionOptions,
 ): Promise<string> {
-  const dir = await mkdtemp(join(workDir, 'remover-'));
+  const dir = await mkdtemp(join(options.workDir, 'remover-'));
   try {
     // git names the two sides of a patch a/ and b/.
     const [before, after] = [join('a', note.path), join('b', note.path)];

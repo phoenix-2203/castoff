@@ -14,9 +14,9 @@ export interface ProbeSubject {
 export async function writeProbe(
   subject: ProbeSubject,
   file: string,
-  { workDir, ...options }: TirionOptions & { workDir: string },
+  options: TirionOptions,
 ): Promise<string> {
-  const dir = await mkdtemp(join(workDir, 'prover-'));
+  const dir = await mkdtemp(join(options.workDir, 'prover-'));
   try {
     const answer = await editWithTirion(dir, proverPrompt(subject), options);
     const probe = await readFile(join(dir, 'probe.mjs'), 'utf8').catch(() => '');
