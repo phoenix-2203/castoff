@@ -46,7 +46,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Judge | code | Runs the probe on both versions, gives the verdict |
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check passes on that exact commit |
-| Reporter | code | Writes the morning report |
+| Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run |
 
 - The Reader is an Omega agent. Its model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
 - Every file change is made by headless Tirion (`tirion --prompt`), started by Omega's subagent runner.
