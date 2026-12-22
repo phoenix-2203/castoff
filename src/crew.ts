@@ -89,7 +89,7 @@ export async function crewStatus(root: string): Promise<string[]> {
 
 function describeResult(id: string, { verdict, reason, patch, remarks }: NoteResult): string[] {
   const lines = [`${id}: ${verdict} (${reason})`];
-  if (patch !== null) lines.push(`  patch: ${patch}`);
+  if (patch !== null) lines.push(`  patch: ${patch} (the project's own tests were not run)`);
   if (remarks !== null) lines.push(`  remover: ${remarks.replaceAll('\n', '\n    ')}`);
   return lines;
 }
