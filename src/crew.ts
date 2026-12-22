@@ -6,6 +6,7 @@ import { describeCrew, freshWorkDir, openNight, readNight, saveNight, stayAwake,
 import type { Night } from './night.ts';
 import type { Note } from './notes.ts';
 import { addToQueue, openScout, readQueue, saveQueue } from './queue.ts';
+import { saveReport } from './report.ts';
 import { readRun } from './runs.ts';
 import type { Scout, ScoutOptions } from './scout.ts';
 import { forgetNote, openStore, prepareState } from './state.ts';
@@ -59,6 +60,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
     log.stop({ reason });
     saveNight(root, { ...night, stopped: true });
     say(`stopped: ${reason}`);
+    const { file, firstLine } = saveReport(root, basename(dirname(log.file)));
+    say(`report: ${relative(root, file)}\n${firstLine}`);
   } finally {
     lock.release();
   }

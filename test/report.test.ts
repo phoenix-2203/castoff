@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, test } from 'node:test';
+import type { LogLine } from '../src/clock.ts';
+import { saveReport, writeReport } from '../src/report.ts';
+import { madeUpNight } from './made-up-night.ts';
+
+/** A log with these events, a minute apart. */
+function logOf(events: Partial<LogLine>[], start: object = {}): LogLine[] {
+  const all = [{ event: 'start', result: start }, ...events, { event: 'stop', result: { reason: 'all notes done' } }];
+  return all.map((line, i) => ({
+    time: new Date(Date.parse('2026-12-22T21:00:00Z') + i * 60_000).toISOString(),
+    noteId: null,
+    role: null,
+    event: '',
+    result: null,
+    ...line,
+  }));
+}
+
+const gate = { pull: 3, url: 'https://github.com/phoenix-2203/castoff/pull/3', commit: 'c1', merged: true, says: 'merged', isLate: false };
+
+/** All the lines about one note. */
+function noteLines(id: string, verdict: string, extra: object = {}, looked: object = {}): Partial<LogLine>[] {
+  const versions = { packageName: 'jsdom', versions: { old: '30.1.3', current: '31.0.1' }, extraPackages: {}, currentFrom: { jsdom: 'pnpm-lock.yaml' }, ...looked };
+  return [
+    { noteId: id, event: 'note_start', result: { repo: 'o/r', path: `${id}.js`, url: 'https://github.com/a/b/issues/1' } },
+    { noteId: id, role: 'historian', event: 'step_start' },
+    { noteId: id, role: 'historian', event: 'step_done', result: versions },
+    { noteId: id, event: 'verdict', result: { verdict, reason: `why ${id}`, patch: null, remarks: null, gate: null, ...extra } },
+  ];
+}
+
+const healed = { patch: 'runs/x/probes/good/removal.patch', remarks: 'I removed it.', gate };
+const section = (report: string, title: string) => report.split(`\n## ${title}\n`)[1]!.split('\n## ')[0]!;
+
+test('the first line says how many were checked and how many can come off', () => {
+  const first = (...events: Partial<LogLine>[][]) => writeReport('x', logOf(events.flat())).split('\n')[0];
+  assert.equal(first(noteLines('good', 'healed', healed)), '# 1 note was checked and 1 workaround can come off');
+  assert.equal(
+    first(noteLines('good', 'healed', healed), noteLines('b', 'still_broken'), noteLines('c', 'error')),
+    '# 2 notes were checked and 1 workaround can come off',
+  );
+  assert.equal(first(), '# 0 notes were checked and 0 workarounds can come off');
+  assert.match(writeReport('x', logOf([], { rehearsal: true })), /^# Rehearsal: 0 notes/);
+});
+
+describe('each part', () => {
+  test('beside every patch it says that the tests were not run, and beside the version where it is from', () => {
+    const report = writeReport('x', logOf([...noteLines('good', 'healed', healed), ...noteLines('other', 'healed', healed)]));
+    const proven = section(report, 'What is proven');
+    assert.equal(proven.match(/removal\.patch`\. \*\*The project's own tests were not run\.\*\*/g)!.length, 2);
+    assert.match(proven, /in `jsdom 30\.1\.3`, and gone in `jsdom 31\.0\.1`, which the project uses \(read from pnpm-lock\.yaml\)/);
+    assert.match(proven, /Pull request: https:\/\/github\.com\/phoenix-2203\/castoff\/pull\/3, merged/);
+    assert.match(section(report, 'What was not tested'), /No project's own test suite was run/);
+  });
+
+  test('a version from a range and extra packages name their source', () => {
+    const looked = { extraPackages: { 'react-dom': '19.0.0' }, currentFrom: { jsdom: 'the range ^31.0.0 in package.json', 'react-dom': 'yarn.lock' } };
+    const report = writeReport('x', logOf(noteLines('good', 'healed', healed, looked)));
+    assert.match(report, /read from the range \^31\.0\.0 in package\.json/);
+    assert.match(report, /Tested together with `react-dom 19\.0\.0` \(read from yarn\.lock\)/);
+  });
+
+  test('what needs a person is listed', () => {
+    const open = { ...gate, merged: false, says: 'SonarQube failed it, also after one repair' };
+    const needs = section(
+      writeReport('x', logOf([...noteLines('open', 'healed', { ...healed, gate: open }), ...noteLines('shaky', 'flaky'), ...noteLines('no-bug', 'not_reproduced')])),
+      'What needs you',
+    );
+    assert.match(needs, /Look at the open pull request https:\S+pull\/3 for `open`: SonarQube failed it/);
+    assert.match(needs, /`shaky\.js`.*The runs disagree/);
+    assert.match(needs, /`no-bug\.js`.*did not show the bug in `jsdom 30\.1\.3`/);
+    assert.match(needs, /run the project's own tests/);
+  });
+
+  test('what went wrong and what was not tested', () => {
+    const report = writeReport(
+      'x',
+      logOf([
+        ...noteLines('broke', 'error'),
+        ...noteLines('browser', 'cannot_test'),
+        ...noteLines('mention', 'not_a_workaround'),
+        { noteId: 'half', event: 'note_start', result: { repo: 'o/r', path: 'half.js', url: 'https://github.com/a/b/issues/2' } },
+        { noteId: 'half', role: 'reader', event: 'wait', result: { reason: 'usage or rate limit' } },
+        { noteId: 'half', role: 'reader', event: 'wait_end', result: {} },
+        { noteId: 'half', event: 'cut_off', result: 'the hard limit of --stop-at' },
+      ]),
+    );
+    const wrong = section(report, 'What went wrong');
+    assert.match(wrong, /`broke\.js`.*why broke/);
+    assert.match(wrong, /`half` was cut off: the hard limit/);
+    assert.match(wrong, /Waited 1 time: usage or rate limit/);
+    const untested = section(report, 'What was not tested');
+    assert.match(untested, /Cannot be tested here\n\n- .*why browser/);
+    assert.match(untested, /Started, but without a verdict\n\n- `o\/r`, `half\.js`/);
+    assert.match(section(report, 'Verdicts'), /\| `cannot_test` \| 1 \|/);
+  });
+
+  test('a late result and a retry count as the log ends', () => {
+    const waiting = { ...gate, merged: false, says: 'no result', isLate: true };
+    const late = logOf([...noteLines('good', 'healed', { ...healed, gate: waiting }), { noteId: 'good', role: 'gatekeeper', event: 'late_result', result: gate }]);
+    assert.doesNotMatch(writeReport('x', late), /Look at the open pull request/);
+    const retried = logOf([...noteLines('a', 'error'), { noteId: 'a', event: 'retry' }, ...noteLines('a', 'healed', healed)]);
+    assert.match(writeReport('x', retried), /^# 1 note was checked and 1 workaround/);
+  });
+
+  test('it has the numbers of the clock', () => {
+    const clock = section(writeReport('x', madeUpNight([{ work: 200 }, { sleep: 30 }, { work: 370 }])), 'The clock');
+    assert.match(clock, /- gaps: 1, 30 min/);
+    assert.match(clock, /- PASS: .* is 6 h 10 min/);
+  });
+});
+
+test('text from elsewhere cannot become markup', () => {
+  const report = writeReport('x', logOf(noteLines('evil', 'error', { reason: 'bad\n# Title <img src=x> [a](b)' })));
+  assert.match(report, /bad # Title \\<img src=x\\> \\\[a\\\]\(b\)/);
+});
+
+test('saveReport builds the same report again from the log alone', () => {
+  const root = mkdtempSync(join(tmpdir(), 'castoff-test-'));
+  try {
+    const lines = logOf(noteLines('good', 'healed', healed));
+    mkdirSync(join(root, 'runs/night'), { recursive: true });
+    writeFileSync(join(root, 'runs/night/night.jsonl'), lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
+    const { file, firstLine } = saveReport(root, 'night');
+    assert.equal(firstLine, '# 1 note was checked and 1 workaround can come off');
+    assert.equal(readFileSync(file, 'utf8'), writeReport('night', lines));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

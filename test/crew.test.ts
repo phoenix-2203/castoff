@@ -145,6 +145,13 @@ test('a new run has its own state, and does the notes again', async () => {
   const again = await castoff('run', '--notes', 'notes.json');
   assert.match(again.output, /first: healed[\s\S]*main already has this probe and patch[\s\S]*second: healed[\s\S]*stopped: all notes done/);
   assert.equal(logs().length, 2);
+  // The report is written at the end, and can be made again from the log.
+  const [run] = logs();
+  const saved = readFileSync(join(root, 'runs', run!, 'morning.md'), 'utf8');
+  assert.match(saved, /2 notes were checked and 2 workarounds can come off\n/);
+  rmSync(join(root, 'runs', run!, 'morning.md'));
+  assert.equal((await castoff('report', run!)).code, 0);
+  assert.equal(readFileSync(join(root, 'runs', run!, 'morning.md'), 'utf8'), saved);
   assert.equal(done().filter((name) => name === 'prover').length, 4);
   // The files are the same, so there is nothing to merge again.
   assert.equal(done().filter((name) => name === 'pull').length, 2);
@@ -198,14 +205,14 @@ describe('when a run stops', () => {
 
   test('it takes no new note after --work-hours, and finishes the one it has', async () => {
     await runHere({ notes: [world.note('first'), world.note('second')], workHours: 1 / 3_600_000 });
-    assert.equal(lines.at(-1), 'stopped: 2.7777777777777776e-7 hours of working time');
+    assert.ok(lines.includes('stopped: 2.7777777777777776e-7 hours of working time'));
     assert.deepEqual(done(), STEPS);
   });
 
   test('--stop-at cuts off the note that is in progress', async () => {
     writeFileSync(world.holdFile('prover'), '');
     await runHere({ notes: [world.note('first')], stopAt: new Date(Date.now() + 4000) });
-    assert.equal(lines.at(-1), 'stopped: the hard limit of --stop-at');
+    assert.ok(lines.includes('stopped: the hard limit of --stop-at'));
     const names = events().map(({ event }) => event);
     assert.deepEqual(names.slice(-3), ['step_failed', 'cut_off', 'stop']);
     assert.ok(!names.includes('verdict'));
@@ -217,7 +224,7 @@ describe('when a run stops', () => {
     writeFileSync(join(root, 'notes/known-case.json'), JSON.stringify([world.note('known')]));
     const queries = [1, 2, 3].map((i) => ({ terms: [`search ${i}`], language: 'TypeScript' }));
     await runHere({ waitMs: 1500, scout: { queries, searchEveryMs: 0 } });
-    assert.equal(lines.at(-1), 'stopped: all notes done, and every search is done');
+    assert.ok(lines.includes('stopped: all notes done, and every search is done'));
     assert.equal(events().filter(({ role, event }) => role === 'scout' && event === 'step_done').length, 3);
     assert.ok(events().some(({ event, result }) => event === 'verdict' && result.verdict === 'healed'));
   });
@@ -265,7 +272,7 @@ test('castoff clock reads a run from its log alone, and only from the runs folde
 test('takes no new note when the disk is nearly full', async () => {
   const lines: string[] = [];
   await runCrew({ root, notes: [world.note('first')], say: (line) => lines.push(line), freeBytes: () => 3 * 1024 ** 3 });
-  assert.match(lines.at(-1)!, /stopped: less than 4 GB of free disk \(3\.0 GB\)/);
+  assert.ok(lines.includes('stopped: less than 4 GB of free disk (3.0 GB)'));
   assert.match(events().at(-1).result.reason, /less than 4 GB/);
   assert.deepEqual(world.effects(), []);
 });

@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { describeClock, readClock } from './clock.ts';
 import { crewStatus, runCrew } from './crew.ts';
 import { nextLocalTime } from './night.ts';
 import { readNotesFile } from './notes.ts';
 import { fillQueue } from './queue.ts';
+import { saveReport } from './report.ts';
 import { readRun } from './runs.ts';
 
 const USAGE = `Usage:
@@ -16,6 +18,7 @@ const USAGE = `Usage:
     --rehearsal                label the run and its pull requests as a rehearsal
     --retry-errors             go on with the last run and do its notes that ended in error again
   castoff status               show each note of the last run and its verdict
+  castoff report <run>         write the morning report of a run again, from its night log alone
   castoff clock <run>          work out the strict clock of a run from its night log alone`;
 
 const root = process.cwd();
@@ -62,6 +65,14 @@ const COMMANDS: Record<string, Command> = {
     words: 0,
     run: async () => {
       for (const line of await crewStatus(root)) say(line);
+    },
+  },
+  report: {
+    options: [],
+    words: 1,
+    run: (_values, [run]) => {
+      const { file, firstLine } = saveReport(root, run!);
+      say(`${relative(root, file)}\n${firstLine}`);
     },
   },
   clock: {

@@ -72,6 +72,10 @@ One Omega workflow per note. Outer queue, one note at a time.
 - Forks, archived projects, vendored files and copies of the same note are left out, and there are at most three notes about one bug.
 - The "Known real case" is first. Then come the notes that are most likely testable: the project already has a version with the fix, and the bug needs no browser.
 
+## Morning report
+
+`runs/<start time>/morning.md`. The first line says how many notes were checked and how many workarounds can come off. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone.
+
 ## The strict clock
 
 The aim is 6 hours unattended. The rules do not say whether waiting or a restart counts, so neither does.

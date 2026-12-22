@@ -1,0 +1,212 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describeClock, readClock } from './clock.ts';
+import type { ClockReport, LogLine } from './clock.ts';
+import { asPlainText } from './gatekeeper.ts';
+import { readRun } from './runs.ts';
+import type { Verdict } from './verdict.ts';
+import type { GateOutcome, NoteResult } from './workflow.ts';
+
+/** Everything the log says about one note. */
+interface Story {
+  id: string;
+  repo: string;
+  path: string;
+  url: string;
+  versions: Versions | null;
+  /** Null while there is no verdict. */
+  result: NoteResult | null;
+}
+
+interface Versions {
+  packageName: string;
+  versions: { old: string; current: string };
+  extraPackages: Record<string, string>;
+  currentFrom: Record<string, string>;
+}
+
+const VERDICTS: readonly Verdict[] = [
+  ...(['healed', 'still_broken', 'not_reproduced', 'flaky'] as const),
+  ...(['not_a_workaround', 'not_fixed_upstream', 'cannot_test', 'error'] as const),
+];
+const NOT_RUN = "**The project's own tests were not run.**";
+const MAX_REMARKS = 1500;
+
+/** Writes `morning.md` in the folder of a run, from its night log alone. Returns the file and its first line. */
+export function saveReport(root: string, name: string): { file: string; firstLine: string } {
+  const run = readRun(root, name);
+  const report = writeReport(run.name, run.lines);
+  const file = join(run.dir, 'morning.md');
+  writeFileSync(file, report);
+  return { file, firstLine: report.split('\n')[0]! };
+}
+
+/** The morning report. Every number in it is counted from the log. */
+export function writeReport(name: string, lines: readonly LogLine[]): string {
+  const stories = readStories(lines);
+  const clock = readClock(lines);
+  const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean };
+  const stop = lines.findLast(({ event }) => event === 'stop')?.result as { reason?: string } | undefined;
+  const checked = stories.filter(({ result }) => result !== null && result.verdict !== 'error').length;
+  const healed = withVerdict(stories, 'healed').length;
+  const title =
+    `# ${start.rehearsal === true ? 'Rehearsal: ' : ''}${count(checked, 'note was', 'notes were')} checked and ` +
+    `${count(healed, 'workaround', 'workarounds')} can come off`;
+  return [
+    title,
+    `Run ${code(name)}. It ended because: ${stop?.reason === undefined ? 'it was killed, or is still going on' : plain(stop.reason)}.`,
+    '## What is proven',
+    ...proven(stories),
+    '## What needs you',
+    ...needsYou(stories),
+    '## What went wrong',
+    ...wentWrong(stories, lines, clock),
+    '## What was not tested',
+    ...notTested(stories),
+    '## The clock',
+    list(describeClock(clock)),
+    '## Verdicts',
+    verdictTable(stories),
+    '',
+  ].join('\n\n');
+}
+
+function readStories(lines: readonly LogLine[]): Story[] {
+  const stories = new Map<string, Story>();
+  for (const { event, noteId, role, result } of lines) {
+    if (noteId === null) continue;
+    const story = stories.get(noteId) ?? { id: noteId, repo: '', path: '', url: '', versions: null, result: null };
+    stories.set(noteId, story);
+    if (event === 'note_start' || event === 'note_resume') Object.assign(story, result);
+    if (event === 'verdict' || event === 'already_done') story.result = result as NoteResult;
+    if (event === 'retry') story.result = null;
+    if (event === 'late_result' && story.result !== null) story.result = { ...story.result, gate: result as GateOutcome };
+    const isVersions = event === 'step_done' && role === 'historian' && Object.hasOwn(Object(result), 'currentFrom');
+    if (isVersions) story.versions = result as Versions;
+  }
+  return [...stories.values()];
+}
+
+function proven(stories: readonly Story[]): string[] {
+  const healed = withVerdict(stories, 'healed');
+  const broken = withVerdict(stories, 'still_broken');
+  const parts = healed.map((story) => {
+    const { patch, remarks, gate } = story.result!;
+    const lines = [
+      describePlace(story),
+      `The bug is in ${describeVersion(story, 'old')}, and gone in ${describeVersion(story, 'current')}. Three runs each.`,
+      ...describeExtras(story),
+      `Pull request: ${gate?.url ?? 'none'}, ${plain(gate?.says ?? 'none was opened')}`,
+      patch === null ? `No patch. ${NOT_RUN}` : `Patch: ${code(patch)}. ${NOT_RUN}`,
+    ];
+    const said = remarks === null ? '' : `\n\nWhat the Remover said about the patch, unchecked:\n\n${asPlainText(remarks.slice(0, MAX_REMARKS))}`;
+    return `### Can come off: ${code(story.id)}\n\n${list(lines)}${said}`;
+  });
+  if (healed.length === 0) parts.push('No workaround was proven to be unnecessary.');
+  if (broken.length > 0) {
+    parts.push('### Still needed');
+    parts.push(list(broken.map((story) => `${describePlace(story)}. The bug is still in ${describeVersion(story, 'current')}`)));
+  }
+  return parts;
+}
+
+function needsYou(stories: readonly Story[]): string[] {
+  const healed = withVerdict(stories, 'healed');
+  const isOpen = ({ gate }: NoteResult) => gate !== null && !gate.merged && gate.pull !== null;
+  const items = [
+    ...healed
+      .filter(({ result }) => isOpen(result!))
+      .map(({ id, result }) => `Look at the open pull request ${result!.gate!.url} for ${code(id)}: ${plain(result!.gate!.says)}`),
+    ...healed
+      .filter(({ result }) => result!.gate?.pull === null && result!.gate.says.startsWith('the pull request could not'))
+      .map(({ id, result }) => `${code(id)} has no pull request: ${plain(result!.gate!.says)}`),
+    ...healed
+      .filter(({ result }) => result!.patch === null)
+      .map(({ id, result }) => `Write the patch for ${code(id)} by hand: ${plain(result!.remarks ?? 'there is none')}`),
+    ...withVerdict(stories, 'not_reproduced').map(
+      (story) => `${describePlace(story)}. The probe did not show the bug in ${describeVersion(story, 'old')}, so it proves nothing`,
+    ),
+    ...withVerdict(stories, 'flaky').map((story) => `${describePlace(story)}. The runs disagree: ${plain(story.result!.reason)}`),
+    ...(healed.some(({ result }) => result!.patch !== null)
+      ? ["Before you use a patch, run the project's own tests. The probes are about the packages, not about the patches"]
+      : []),
+  ];
+  return [items.length === 0 ? 'Nothing.' : list(items)];
+}
+
+function wentWrong(stories: readonly Story[], lines: readonly LogLine[], clock: ClockReport): string[] {
+  const eventsOf = (event: string) => lines.filter((line) => line.event === event);
+  const waits = new Map<string, number>();
+  for (const { result } of eventsOf('wait')) {
+    const { reason } = result as { reason: string };
+    waits.set(reason, (waits.get(reason) ?? 0) + 1);
+  }
+  const searches = eventsOf('step_failed').filter(({ role }) => role === 'scout').length;
+  const items = [
+    ...withVerdict(stories, 'error').map((story) => `${describePlace(story)}. ${plain(story.result!.reason)}`),
+    ...eventsOf('cut_off').map(({ noteId, result }) => `${code(noteId ?? '')} was cut off: ${plain(String(result))}`),
+    ...(clock.restarts > 0 ? [`The run was started again ${count(clock.restarts, 'time', 'times')}`] : []),
+    ...(clock.gaps.length > 0 ? [`The Mac slept ${count(clock.gaps.length, 'time', 'times')}`] : []),
+    ...[...waits].map(([reason, times]) => `Waited ${count(times, 'time', 'times')}: ${plain(reason)}`),
+    ...(searches > 0 ? [`${count(searches, 'search', 'searches')} for notes failed`] : []),
+  ];
+  return [items.length === 0 ? 'Nothing.' : list(items)];
+}
+
+function notTested(stories: readonly Story[]): string[] {
+  const because = (verdict: Verdict) => withVerdict(stories, verdict).map((story) => `${describePlace(story)}. ${plain(story.result!.reason)}`);
+  const parts = ["No project's own test suite was run, for any note."];
+  const add = (title: string, items: string[]) => {
+    if (items.length > 0) parts.push(`### ${title}`, list(items));
+  };
+  add('Cannot be tested here', because('cannot_test'));
+  add('Not a workaround', because('not_a_workaround'));
+  add('Not fixed upstream', because('not_fixed_upstream'));
+  add('Started, but without a verdict', stories.filter(({ result }) => result === null).map(describePlace));
+  return parts;
+}
+
+function verdictTable(stories: readonly Story[]): string {
+  const rows = VERDICTS.map((verdict) => `| ${code(verdict)} | ${withVerdict(stories, verdict).length} |`);
+  return ['| Verdict | Notes |', '|---|---|', ...rows].join('\n');
+}
+
+function withVerdict(stories: readonly Story[], verdict: Verdict): Story[] {
+  return stories.filter(({ result }) => result?.verdict === verdict);
+}
+
+function describePlace({ repo, path, url }: Story): string {
+  return `${code(repo)}, ${code(path)}, about ${url}`;
+}
+
+/** The version, and for the current one where it was read from. */
+function describeVersion({ versions }: Story, which: 'old' | 'current'): string {
+  if (versions === null) return `the ${which} version`;
+  const { packageName, versions: numbers, currentFrom } = versions;
+  const version = code(`${packageName} ${numbers[which]}`);
+  return which === 'old' ? version : `${version}, which the project uses (read from ${plain(currentFrom[packageName] ?? 'an unknown place')})`;
+}
+
+function describeExtras({ versions }: Story): string[] {
+  const extras = Object.entries(versions?.extraPackages ?? {});
+  if (extras.length === 0) return [];
+  const named = extras.map(([name, version]) => `${code(`${name} ${version}`)} (read from ${plain(versions!.currentFrom[name] ?? 'an unknown place')})`);
+  return [`Tested together with ${named.join(', ')}`];
+}
+
+function count(number: number, one: string, more: string): string {
+  return `${number} ${number === 1 ? one : more}`;
+}
+
+function list(items: readonly string[]): string {
+  return items.map((item) => `- ${item}`).join('\n');
+}
+
+function code(text: string): string {
+  return `\`${text.replaceAll('`', "'")}\``;
+}
+
+/** Text from elsewhere on one line, where nothing in it can become markup. */
+function plain(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().replace(/[\\`*_[\]<>|]/g, String.raw`\$&`);
+}
