@@ -115,7 +115,11 @@ test('running again after all is done repeats nothing', async () => {
   const again = await castoff('run', '--notes', 'notes.json');
   assert.match(again.output, /first: healed[\s\S]*second: healed[\s\S]*stopped: all notes done/);
   assert.deepEqual(world.effects(), effects);
-  assert.match((await castoff('status')).output, /^crew: stopped\n/);
+  const status = (await castoff('status')).output;
+  assert.match(status, /^crew: stopped\n/);
+  for (const output of [again.output, status]) {
+    assert.match(output, /patch: probes\/first\/removal\.patch \(the project's own tests were not run\)/);
+  }
 });
 
 test('a second crew is refused while the first one runs', async () => {
