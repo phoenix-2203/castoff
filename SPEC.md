@@ -28,7 +28,7 @@ A closed issue is only a hint. It proves nothing.
 | `flaky` | The three runs disagree |
 | `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
 | `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |
-| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk |
+| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or the current version cannot be read exactly from the project's files |
 | `error` | Something broke. Say what |
 
 Unknown is never counted as healed.

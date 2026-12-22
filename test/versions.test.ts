@@ -55,29 +55,22 @@ describe('old version', () => {
 });
 
 describe('current version', () => {
-  const versions = ['0.0.3', '0.0.4', '0.2.3', '0.2.9', '0.3.0', '1.2.3', '1.2.10', '1.10.0', '1.11.0-rc.1', '2.0.0'];
-  const published = Object.fromEntries(versions.map((version) => [version, '2026-01-01T00:00:00Z']));
+  const published = Object.fromEntries(
+    ['1.2.3', '1.10.0', '1.11.0-rc.1'].map((version) => [version, '2026-01-01T00:00:00Z']),
+  );
   const current = (wanted: string) => pickVersions(published, '2026-02-01T00:00:00Z', wanted).current;
 
-  const cases: [string, string][] = [
-    ['1.2.3', '1.2.3'],
-    ['~1.2.3', '1.2.10'],
-    ['^1.2.3', '1.10.0'],
-    ['^0.2.3', '0.2.9'],
-    ['^0.0.3', '0.0.3'],
-  ];
-  for (const [wanted, expected] of cases) {
-    test(`${wanted} gives ${expected}`, () => assert.equal(current(wanted), expected));
-  }
-
-  test('throws when nothing matches', () => {
-    assert.throws(() => current('^3.0.0'), /no stable release matches \^3\.0\.0/);
-    assert.throws(() => current('^1.10.1'), /no stable release matches/);
+  test('is the exact version asked for, even when a newer one exists', () => {
+    assert.equal(current('1.2.3'), '1.2.3');
   });
 
-  test('throws on anything else instead of guessing', () => {
-    for (const wanted of ['latest', '*', '>=1.0.0', '1.x', 'workspace:*', 'catalog:', '1.11.0-rc.1', '']) {
-      assert.throws(() => current(wanted), /cannot read the wanted version/);
+  test('throws when that version is not on npm', () => {
+    assert.throws(() => current('1.2.4'), /1\.2\.4 is not on npm/);
+  });
+
+  test('throws on anything but an exact stable version instead of guessing', () => {
+    for (const wanted of ['^1.2.3', '~1.2.3', 'latest', '*', '>=1.0.0', '1.x', 'workspace:*', 'catalog:', '1.11.0-rc.1', '']) {
+      assert.throws(() => current(wanted), /not an exact stable version/);
     }
   });
 });
