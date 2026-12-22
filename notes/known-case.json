@@ -1,0 +1,9 @@
+[
+  {
+    "id": "mui-slider-jsdom-3029",
+    "repo": "mui/material-ui",
+    "path": "packages/mui-material/src/Slider/Slider.test.js",
+    "text": "TODO: Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released.",
+    "url": "https://github.com/jsdom/jsdom/issues/3029"
+  }
+]
