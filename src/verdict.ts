@@ -36,6 +36,14 @@ export const RUNS_PER_VERSION = 3;
 
 /** `exitCodes` is null when no probe ran. */
 export function decideVerdict(facts: IssueFacts, exitCodes: ProbeExitCodes | null): Decision {
+  const decided = decideFromFacts(facts);
+  if (decided !== null) return decided;
+  if (exitCodes === null) return { verdict: 'error', reason: 'the probe was not run' };
+  return compareRuns(exitCodes);
+}
+
+/** The verdict when the facts settle it without a probe, else null. */
+export function decideFromFacts(facts: IssueFacts): Decision | null {
   if (facts.link === 'mention') {
     return { verdict: 'not_a_workaround', reason: 'the note only mentions the link' };
   }
@@ -47,9 +55,7 @@ export function decideVerdict(facts: IssueFacts, exitCodes: ProbeExitCodes | nul
   if (notFixed !== null) return { verdict: 'not_fixed_upstream', reason: notFixed };
 
   if (facts.cannotTest !== null) return { verdict: 'cannot_test', reason: facts.cannotTest };
-
-  if (exitCodes === null) return { verdict: 'error', reason: 'the probe was not run' };
-  return compareRuns(exitCodes);
+  return null;
 }
 
 function whyNotFixed(facts: IssueFacts): string | null {

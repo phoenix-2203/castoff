@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { decideVerdict } from '../src/verdict.ts';
+import { decideFromFacts, decideVerdict } from '../src/verdict.ts';
 import type { IssueFacts, ProbeExitCodes } from '../src/verdict.ts';
 
 const fixedIssue: IssueFacts = {
@@ -95,6 +95,11 @@ describe('issue facts', () => {
   test('still open', () => {
     assert.equal(verdict({ ...fixedIssue, state: 'open', stateReason: null }, healedRuns), 'not_fixed_upstream');
     assert.equal(verdict({ ...fixedPull, state: 'open', merged: false }, healedRuns), 'not_fixed_upstream');
+  });
+
+  test('a fixed issue is left open until a probe has run', () => {
+    assert.equal(decideFromFacts(fixedIssue), null);
+    assert.equal(decideFromFacts({ ...fixedIssue, state: 'open' })?.verdict, 'not_fixed_upstream');
   });
 
   test('cannot be tested here', () => {
