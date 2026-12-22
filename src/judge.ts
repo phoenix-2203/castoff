@@ -1,9 +1,10 @@
-import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { run } from './process.ts';
 import { RUNS_PER_VERSION } from './verdict.ts';
 import type { VersionPick } from './versions.ts';
+import { commandError } from './waiting.ts';
 
 export interface ProbeRequest {
   packageName: string;
@@ -22,19 +23,19 @@ export interface ProbeOptions {
   registry?: string;
   probeTimeoutMs?: number;
   installTimeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface ProbeRun {
   /** Null when the run was killed, such as on a timeout. */
   exitCode: number | null;
   timedOut: boolean;
-  /** stdout and stderr together, cut at MAX_OUTPUT characters. */
+  /** stdout and stderr together. */
   output: string;
 }
 
 const PROBE_TIMEOUT_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
-const MAX_OUTPUT = 20_000;
 
 const PACKAGE_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -47,6 +48,15 @@ process.on('uncaughtException', (error) => {
   process.exit(2);
 });
 `;
+
+export function assertPackageName(name: string): void {
+  if (!PACKAGE_NAME.test(name)) throw new Error(`not an npm package name: ${name}`);
+}
+
+/** The environment for npm. An empty HOME keeps it away from the user's ~/.npmrc, which can hold tokens. */
+export function npmEnv(emptyHome: string): Record<string, string> {
+  return { PATH: process.env['PATH'] ?? '', HOME: emptyHome, TMPDIR: emptyHome };
+}
 
 /** Runs the probe on the old and the current version. Only that one version differs: the extras stay the same. */
 export async function runBothVersions(
@@ -72,7 +82,7 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
   const dependencies = { [packageName]: version, ...extraPackages };
   // Names can come from a model. Refuse anything npm could read as a URL, path or range.
   for (const [name, wanted] of Object.entries(dependencies)) {
-    if (!PACKAGE_NAME.test(name)) throw new Error(`not an npm package name: ${name}`);
+    assertPackageName(name);
     if (!EXACT_VERSION.test(wanted)) throw new Error(`not an exact version: ${wanted}`);
   }
 
@@ -96,7 +106,7 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
         await run(
           process.execPath,
           ['--permission', `--allow-fs-read=${dir}`, '--import', './guard.mjs', 'probe.mjs'],
-          { cwd: dir, env: {}, timeoutMs: options.probeTimeoutMs ?? PROBE_TIMEOUT_MS },
+          { cwd: dir, env: {}, timeoutMs: options.probeTimeoutMs ?? PROBE_TIMEOUT_MS, signal: options.signal },
         ),
       );
     }
@@ -109,45 +119,14 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
 async function install(dir: string, home: string, spec: string, options: ProbeOptions): Promise<void> {
   const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier'];
   if (options.registry !== undefined) args.push(`--registry=${options.registry}`);
-  // An empty HOME keeps npm away from the user's ~/.npmrc, which can hold tokens.
-  const env = { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: home };
   const result = await run('npm', args, {
     cwd: dir,
-    env,
+    env: npmEnv(home),
     timeoutMs: options.installTimeoutMs ?? INSTALL_TIMEOUT_MS,
+    signal: options.signal,
   });
   if (result.timedOut) throw new Error(`npm install ${spec} timed out`);
   if (result.exitCode !== 0) {
-    throw new Error(`npm install ${spec} exited ${result.exitCode ?? 'without a code'}: ${result.output.trim()}`);
+    throw commandError(`npm install ${spec} exited ${result.exitCode ?? 'without a code'}`, result.output);
   }
-}
-
-function run(
-  command: string,
-  args: string[],
-  { cwd, env, timeoutMs }: { cwd: string; env: Record<string, string>; timeoutMs: number },
-): Promise<ProbeRun> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
-    let timedOut = false;
-    const collect = (chunk: string) => {
-      output = (output + chunk).slice(0, MAX_OUTPUT);
-    };
-    child.stdout.setEncoding('utf8').on('data', collect);
-    child.stderr.setEncoding('utf8').on('data', collect);
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, timeoutMs);
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on('close', (exitCode) => {
-      clearTimeout(timer);
-      resolve({ exitCode, timedOut, output });
-    });
-  });
 }

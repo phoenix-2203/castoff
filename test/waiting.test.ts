@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
+import { commandError, NoteClock, WaitError } from '../src/waiting.ts';
+
+describe('commandError', () => {
+  const reasonOf = (message: string) => {
+    const error = commandError('gh api', message);
+    return error instanceof WaitError ? error.reason : null;
+  };
+
+  test('waits for limits', () => {
+    for (const message of [
+      'You have hit your usage limit. It resets at 3am.',
+      'gh: API rate limit exceeded for user ID 1. (HTTP 403)',
+      'gh: You have exceeded a secondary rate limit',
+      'npm error code E429',
+      'provider error: rate_limit_error',
+      'HTTP 429',
+    ]) {
+      assert.equal(reasonOf(message), 'usage or rate limit', message);
+    }
+  });
+
+  test('waits for the network', () => {
+    for (const message of [
+      'npm error code ENOTFOUND',
+      'error connecting to api.github.com\ncheck your internet connection or githubstatus.com',
+      'connect ECONNREFUSED 127.0.0.1:443',
+    ]) {
+      assert.equal(reasonOf(message), 'no network', message);
+    }
+  });
+
+  test('does not wait for anything else', () => {
+    for (const message of ['gh: Not Found (HTTP 404)', 'npm error code ETARGET', 'issue 429 is broken', '']) {
+      assert.equal(reasonOf(message), null, message);
+    }
+  });
+});
+
+describe('NoteClock', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'] }));
+  afterEach(() => mock.timers.reset());
+
+  test('aborts after the working time', () => {
+    const clock = new NoteClock(1000);
+    mock.timers.tick(999);
+    assert.equal(clock.signal.aborted, false);
+    mock.timers.tick(1);
+    assert.match(clock.signal.reason.message, /used up its working time/);
+  });
+
+  test('does not count the time it is stopped', () => {
+    const clock = new NoteClock(1000);
+    mock.timers.tick(600);
+    clock.stop();
+    mock.timers.tick(100_000);
+    clock.start();
+    mock.timers.tick(399);
+    assert.equal(clock.signal.aborted, false);
+    mock.timers.tick(1);
+    assert.equal(clock.signal.aborted, true);
+  });
+});
