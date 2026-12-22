@@ -11,22 +11,27 @@ import { runCrew } from '../src/crew.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld } from './crew-fakes.ts';
 import { installFakes } from './fakes.ts';
+import { readOwnRepo, startSonar } from './own-repo-fake.ts';
+import type { FakeSonar } from './own-repo-fake.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 let temp: string;
 let root: string;
 let world: FakeWorld;
 let started: ChildProcess[];
+let sonar: FakeSonar;
 
-beforeEach(() => {
+beforeEach(async () => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), 'castoff-test-')));
   root = join(temp, 'project');
   mkdirSync(root);
   world = createFakeWorld(join(temp, 'world'));
   writeFileSync(join(root, 'notes.json'), JSON.stringify([world.note('first'), world.note('second')]));
   started = [];
+  sonar = await startSonar(join(temp, 'world'));
 });
-afterEach(() => {
+afterEach(async () => {
+  await sonar.close();
   for (const child of started) killGroup(child);
   rmSync(temp, { recursive: true, force: true });
 });
@@ -38,7 +43,7 @@ interface Finished {
 
 /** Starts the real command in its own process group, so that a test can also clean up what it started. */
 function start(...args: string[]): { child: ChildProcess; finished: Promise<Finished> } {
-  const env = { ...process.env, PATH: world.path, TMPDIR: temp };
+  const env = { ...process.env, PATH: world.path, TMPDIR: temp, SONAR_HOST_URL: sonar.url };
   const child = spawn(process.execPath, [CLI, ...args], { cwd: root, env, detached: true });
   started.push(child);
   let output = '';
@@ -63,7 +68,7 @@ async function until(what: string, ready: () => boolean): Promise<void> {
   }
 }
 
-const STEPS = ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover'];
+const STEPS = ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover', 'branch', 'pull', 'merge'];
 const done = () => world.effects().filter((line) => line.startsWith('done ')).map((line) => line.slice(5));
 const logs = () => readdirSync(join(root, 'runs'));
 const events = () =>
@@ -98,13 +103,34 @@ describe('kill -9 in the middle of the second note', () => {
       assert.deepEqual(done(), [...STEPS, ...STEPS]);
       assert.equal(startsOf(), 3);
       assert.equal(world.effects().filter((line) => line.startsWith('start ')).length, 2 * STEPS.length + 1);
-      assert.ok(existsSync(join(root, 'probes/second/removal.patch')));
+      assert.ok(existsSync(join(root, 'runs', logs()[0]!, 'probes/second/removal.patch')));
 
       assert.equal(logs().length, 1);
       const names = events().map(({ event }) => event);
       assert.deepEqual([names[0], names.at(-1)], ['start', 'stop']);
       assert.equal(names.filter((name) => name === 'resume').length, 1);
       assert.equal(names.filter((name) => name === 'note_resume').length, 1);
+    });
+  }
+});
+
+describe('kill -9 after GitHub did it, before the crew could save that', () => {
+  for (const step of ['branch', 'pull', 'merge']) {
+    test(`${step} is found done and not repeated`, async () => {
+      const { child, finished } = start('run', '--notes', 'notes.json');
+      await until('the first note', () => done().length >= STEPS.length);
+      writeFileSync(world.holdAfterFile(step), '');
+      await until(`the second ${step}`, () => done().filter((name) => name === step).length === 2);
+      child.kill('SIGKILL');
+      await finished;
+
+      rmSync(world.holdAfterFile(step));
+      const { code, output } = await castoff('run', '--notes', 'notes.json');
+      assert.equal(code, 0, output);
+      assert.match(output, /second: healed[\s\S]*pull\/2, merged, after SonarQube passed/);
+      assert.deepEqual(done(), [...STEPS, ...STEPS]);
+      const { pulls } = readOwnRepo(join(temp, 'world'));
+      assert.deepEqual(pulls.map(({ merged }) => merged), [true, true]);
     });
   }
 });

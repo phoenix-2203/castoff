@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { acquireProcessClaim, ProcessClaimBusyError } from '@future-agi/omega-core';
 import type { ProcessClaim } from '@future-agi/omega-core';
 import { NightLog } from './night-log.ts';
@@ -28,6 +28,8 @@ interface Night {
 
 const NOTE_MS = 25 * 60_000;
 const WAIT_MS = 5 * 60_000;
+const GATE_POLL_MS = 10_000;
+const GATE_LIMIT_MS = 10 * 60_000;
 const MIN_FREE_BYTES = 4 * 1024 ** 3;
 
 /** Works through the notes one at a time. A run that was killed continues from its last saved step. */
@@ -54,7 +56,10 @@ export async function runCrew({ root, notes, say, freeBytes = () => freeDisk(roo
         const resumed = (await savedRun(store, note.id)) !== undefined;
         log.write({ noteId: note.id, event: resumed ? 'note_resume' : 'note_start' });
         say(`${note.id}: ${resumed ? 'continuing' : 'started'}`);
-        result = await runNote(note, { root, workDir, store, log, waitMs: WAIT_MS, noteMs: NOTE_MS });
+        const runDir = dirname(log.file);
+        const gate = { pollMs: GATE_POLL_MS, limitMs: GATE_LIMIT_MS };
+        const run = basename(runDir);
+        result = await runNote(note, { root, run, runDir, workDir, store, log, waitMs: WAIT_MS, noteMs: NOTE_MS, gate });
         log.write({ noteId: note.id, event: 'verdict', result: { ...result } });
       }
       counts[result.verdict] = (counts[result.verdict] ?? 0) + 1;
@@ -87,10 +92,11 @@ export async function crewStatus(root: string): Promise<string[]> {
   return lines;
 }
 
-function describeResult(id: string, { verdict, reason, patch, remarks }: NoteResult): string[] {
+function describeResult(id: string, { verdict, reason, patch, remarks, gate }: NoteResult): string[] {
   const lines = [`${id}: ${verdict} (${reason})`];
   if (patch !== null) lines.push(`  patch: ${patch}`);
   if (remarks !== null) lines.push(`  remover: ${remarks.replaceAll('\n', '\n    ')}`);
+  if (gate !== null) lines.push(`  pull request: ${gate.url ?? 'none'}, ${gate.says}`);
   return lines;
 }
 

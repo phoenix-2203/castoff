@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   agentStep,
@@ -13,16 +14,27 @@ import {
   workflowEdge,
   workflowRunStoreToolJournal,
 } from '@future-agi/omega-core';
-import type { JsonObject, JsonValue, WorkflowRunRecord, WorkflowRunStore } from '@future-agi/omega-core';
+import type {
+  AgentWorkflowCondition,
+  AgentWorkflowEdge,
+  JsonObject,
+  JsonValue,
+  WorkflowRunRecord,
+  WorkflowRunStore,
+} from '@future-agi/omega-core';
+import { asPlainText, merge, publish } from './gatekeeper.ts';
+import type { Proposal, Publication } from './gatekeeper.ts';
 import { readCurrentVersion, readIssue, readPublishDates, readSource } from './historian.ts';
 import type { LinkedIssue, Source } from './historian.ts';
 import { runBothVersions } from './judge.ts';
 import type { NightLog } from './night-log.ts';
 import type { Note } from './notes.ts';
-import { writeProbe } from './prover.ts';
+import { repairProbe, writeProbe } from './prover.ts';
 import { createReader, parseReading, readerPrompt, TirionModelProvider } from './reader.ts';
 import type { Reading } from './reader.ts';
 import { writeRemovalPatch } from './remover.ts';
+import { waitForGate } from './sonar.ts';
+import type { GateResult } from './sonar.ts';
 import { askTirion } from './tirion.ts';
 import { decideFromFacts, decideVerdict } from './verdict.ts';
 import type { Decision, IssueFacts } from './verdict.ts';
@@ -31,8 +43,12 @@ import type { VersionPick } from './versions.ts';
 import { NoteClock, WaitError } from './waiting.ts';
 
 export interface CrewContext {
-  /** The project folder, where `probes/` is. */
+  /** The project folder. */
   root: string;
+  /** Name of this run. It is in the name of every branch the run makes. */
+  run: string;
+  /** The folder of this run, which gets the probes and patches. In our own repo they go to `probes/`. */
+  runDir: string;
   /** A temp folder outside the project, so that Tirion never works inside this repo. */
   workDir: string;
   store: WorkflowRunStore;
@@ -41,6 +57,8 @@ export interface CrewContext {
   waitMs: number;
   /** Working time for one note. Waiting does not count. */
   noteMs: number;
+  /** How often to look for a SonarQube result, and for how long. */
+  gate: { pollMs: number; limitMs: number };
 }
 
 export interface NoteResult extends Decision {
@@ -48,6 +66,22 @@ export interface NoteResult extends Decision {
   patch: string | null;
   /** What the Remover said, or why there is no patch. */
   remarks: string | null;
+  /** What became of the pull request. Null when the note is not healed. */
+  gate: GateOutcome | null;
+}
+
+export interface GateOutcome {
+  pull: number | null;
+  url: string | null;
+  merged: boolean;
+  /** Why it was merged, or why not. */
+  says: string;
+}
+
+interface Published {
+  /** Null when main already had the files, or when there was a problem. */
+  publication: Publication | null;
+  problem: string | null;
 }
 
 /** What each step leaves for the later ones. Omega saves it in the checkpoint. */
@@ -64,10 +98,23 @@ interface Outputs {
     currentFrom: Record<string, string>;
   };
   prover: { probe: string };
-  judge: { decision: Decision };
-  remover: { decision: Decision; patch: string | null; remarks: string };
+  judge: Judged;
+  remover: { patch: string | null; remarks: string };
+  publish: Published;
+  check: GateResult;
+  repair: { probe: string | null; problem: string | null };
+  rejudge: Judged;
+  publish_again: Published;
+  check_again: GateResult;
+  merge: { problem: string | null };
 }
 type ToolStepName = keyof Outputs;
+
+interface Judged {
+  decision: Decision;
+  /** What the first run on each version printed. */
+  said: { old: string; current: string };
+}
 
 const READER_MS = 5 * 60_000;
 const PROVER_MS = 10 * 60_000;
@@ -78,7 +125,8 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   const { root, workDir, store, log } = context;
   const clock = new NoteClock(context.noteMs);
   const { signal } = clock;
-  const probeDir = join('probes', note.id);
+  const probeFile = join(context.runDir, 'probes', note.id, 'probe.mjs');
+  const patchFile = join(context.runDir, 'probes', note.id, 'removal.patch');
 
   /** Logs a step, and tries it again after a wait when a limit or the network stopped it. */
   const work = async <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> => {
@@ -125,6 +173,41 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       { inputFrom: 'nodes' },
     );
 
+  const judge = async ({ facts, reading, versions, extraPackages }: Outputs['versions'], probe: string) => {
+    const request = { packageName: reading.packageName!, extraPackages, probe };
+    const runs = await runBothVersions(request, versions!, { parentDir: workDir, signal });
+    const decision = decideVerdict(facts, {
+      old: runs.old.map((run) => run.exitCode),
+      current: runs.current.map((run) => run.exitCode),
+    });
+    const said = { old: runs.old[0]!.output.trim(), current: runs.current[0]!.output.trim() };
+    return { output: { decision, said }, summary: { ...decision, said } };
+  };
+
+  /** The verdict was proved before these steps, so a problem in one is reported and does not change it. */
+  const orProblem = async <T extends { problem: string | null }>(action: () => Promise<T>, failed: Omit<T, 'problem'>) => {
+    try {
+      const output = await action();
+      return { output, summary: { ...output } as unknown as JsonValue };
+    } catch (error) {
+      if (error instanceof WaitError || signal.aborted) throw error;
+      const output = { ...failed, problem: errorText(error) } as T;
+      return { output, summary: { ...output } as unknown as JsonValue };
+    }
+  };
+
+  const publishNote = (done: Outputs, probe: string) =>
+    orProblem<Published>(
+      async () => ({ publication: await publish(await proposalFor(note, context.run, done, { probe, patchFile }), signal), problem: null }),
+      { publication: null },
+    );
+
+  const checkGate = async ({ publication }: Published) => {
+    const { pull, commit } = publication!;
+    const output = await waitForGate(pull, commit, { ...context.gate, signal });
+    return { output, summary: { pull, commit, ...output } };
+  };
+
   const reader = createReader();
   const workflow = defineWorkflow({
     id: 'castoff-note',
@@ -148,34 +231,44 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
         return { output, summary: { ...summary, decision: decision && { ...decision } } };
       }),
       step('prover', 'prover', async ({ issue: { issue }, versions: { reading } }) => {
-        const file = join(probeDir, 'probe.mjs');
         const subject = { ...reading, packageName: reading.packageName!, issue };
-        const probe = await writeProbe(subject, join(root, file), { workDir, timeoutMs: PROVER_MS, signal });
-        return { output: { probe }, summary: file };
+        const probe = await writeProbe(subject, probeFile, { workDir, timeoutMs: PROVER_MS, signal });
+        return { output: { probe }, summary: relative(root, probeFile) };
       }),
-      step('judge', 'judge', async ({ versions: { facts, reading, versions, extraPackages }, prover: { probe } }) => {
-        const request = { packageName: reading.packageName!, extraPackages, probe };
-        const runs = await runBothVersions(request, versions!, { parentDir: workDir, signal });
-        const decision = decideVerdict(facts, {
-          old: runs.old.map((run) => run.exitCode),
-          current: runs.current.map((run) => run.exitCode),
-        });
-        const said = { old: runs.old[0]!.output.trim(), current: runs.current[0]!.output.trim() };
-        return { output: { decision }, summary: { ...decision, said } };
-      }),
-      step('remover', 'remover', async ({ issue: { source }, versions: { reading }, judge: { decision } }) => {
-        const file = join(probeDir, 'removal.patch');
-        const job = { note, source: source.text, bug: reading.bug, patchFile: join(root, file) };
+      step('judge', 'judge', ({ versions, prover: { probe } }) => judge(versions, probe)),
+      step('remover', 'remover', async ({ issue: { source }, versions: { reading } }) => {
+        const job = { note, source: source.text, bug: reading.bug, patchFile };
         try {
           const remarks = await writeRemovalPatch(job, { workDir, timeoutMs: REMOVER_MS, signal });
-          return { output: { decision, patch: file, remarks }, summary: { patch: file, remarks } };
+          const output = { patch: relative(root, patchFile), remarks };
+          return { output, summary: output };
         } catch (error) {
           if (error instanceof WaitError || signal.aborted) throw error;
           // The verdict was proved before this, so a failed patch does not change it.
-          const remarks = `no patch: ${errorText(error)}`;
-          return { output: { decision, patch: null, remarks }, summary: { patch: null, remarks } };
+          const output = { patch: null, remarks: `no patch: ${errorText(error)}` };
+          return { output, summary: output };
         }
       }),
+      step('publish', 'gatekeeper', (done) => publishNote(done, done.prover.probe)),
+      step('check', 'gatekeeper', ({ publish: published }) => checkGate(published)),
+      step('repair', 'prover', ({ prover: { probe }, check: { problems } }) =>
+        orProblem<Outputs['repair']>(
+          async () => {
+            const job = { probe, problems, file: probeFile };
+            return { probe: await repairProbe(job, { workDir, timeoutMs: PROVER_MS, signal }), problem: null };
+          },
+          { probe: null },
+        ),
+      ),
+      step('rejudge', 'judge', ({ versions, repair: { probe } }) => judge(versions, probe!)),
+      step('publish_again', 'gatekeeper', (done) => publishNote(done, done.repair.probe!)),
+      step('check_again', 'gatekeeper', ({ publish_again: published }) => checkGate(published)),
+      step('merge', 'gatekeeper', ({ publish: first, publish_again: second }) =>
+        orProblem<Outputs['merge']>(async () => {
+          await merge((second?.publication ?? first.publication)!, signal);
+          return { problem: null };
+        }, {}),
+      ),
       outputStep('result'),
     ],
     edges: [
@@ -185,9 +278,17 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       workflowEdge('versions', 'prover', { condition: { path: 'output.content.decision', truthy: false } }),
       workflowEdge('versions', 'result', { condition: { path: 'output.content.decision', truthy: true } }),
       workflowEdge('prover', 'judge'),
-      workflowEdge('judge', 'remover', { condition: { path: 'output.content.decision.verdict', equals: 'healed' } }),
-      workflowEdge('judge', 'result', { condition: { path: 'output.content.decision.verdict', equals: 'healed', not: true } }),
-      workflowEdge('remover', 'result'),
+      ...either('judge', { path: 'output.content.decision.verdict', equals: 'healed' }, 'remover', 'result'),
+      workflowEdge('remover', 'publish'),
+      ...either('publish', { path: 'output.content.publication', truthy: true }, 'check', 'result'),
+      workflowEdge('check', 'merge', { condition: { path: 'output.content.status', equals: 'passed' } }),
+      workflowEdge('check', 'repair', { condition: { path: 'output.content.status', equals: 'failed' } }),
+      workflowEdge('check', 'result', { condition: { path: 'output.content.status', equals: 'missing' } }),
+      ...either('repair', { path: 'output.content.probe', truthy: true }, 'rejudge', 'result'),
+      ...either('rejudge', { path: 'output.content.decision.verdict', equals: 'healed' }, 'publish_again', 'result'),
+      ...either('publish_again', { path: 'output.content.publication', truthy: true }, 'check_again', 'result'),
+      ...either('check_again', { path: 'output.content.status', equals: 'passed' }, 'merge', 'result'),
+      workflowEdge('merge', 'result'),
     ],
   });
 
@@ -219,6 +320,38 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   } finally {
     clock.stop();
   }
+}
+
+/** Two edges out of a step: one when the condition holds, the other when it does not. */
+function either(from: string, condition: AgentWorkflowCondition, then: string, otherwise: string): AgentWorkflowEdge[] {
+  return [workflowEdge(from, then, { condition }), workflowEdge(from, otherwise, { condition: { ...condition, not: true } })];
+}
+
+/** The pull request for a healed note. Links in it are code, so that no one else's issue gets a mention. */
+async function proposalFor(
+  note: Note,
+  run: string,
+  { issue: { source }, versions: { reading, versions, currentFrom }, judge: { said }, remover }: Outputs,
+  { probe, patchFile }: { probe: string; patchFile: string },
+): Promise<Proposal> {
+  const files: Record<string, string> = { [`probes/${note.id}/probe.mjs`]: probe };
+  if (remover.patch !== null) files[`probes/${note.id}/removal.patch`] = await readFile(patchFile, 'utf8');
+  const code = (text: string) => `\`${text.replaceAll('`', "'")}\``;
+  const name = reading.packageName!;
+  const body = [
+    `A probe shows that a workaround in ${code(note.repo)} is not needed any more.`,
+    [
+      `- File: ${code(note.path)}, read at commit ${code(source.commit)}`,
+      `- Linked bug: ${code(note.url)}`,
+      `- Old version, ${code(`${name} ${versions!.old}`)}: the bug is there, three times out of three`,
+      `- Current version, ${code(`${name} ${versions!.current}`)}: the bug is gone, three times out of three. Read from ${code(currentFrom[name]!)}`,
+      "- **The project's own tests were not run.** The probe is about the package, not about the patch.",
+    ].join('\n'),
+    `What the probe printed on the old version:\n\n${asPlainText(said.old)}`,
+    `What it printed on the current version:\n\n${asPlainText(said.current)}`,
+    `What the Remover said about the patch. Nobody has checked it:\n\n${asPlainText(remover.remarks)}`,
+  ];
+  return { branch: `castoff/${run}/${note.id}`, files, title: `Add probe and patch for ${note.id}`, body: body.join('\n\n') };
 }
 
 async function lookUpVersions(
@@ -260,15 +393,42 @@ export async function savedResult(store: WorkflowRunStore, noteId: string): Prom
   const record = await savedRun(store, noteId);
   if (record === undefined || record.metadata?.[WORKFLOW_CHECKPOINT_RUNNING_METADATA_KEY] !== undefined) return null;
   if (record.status === 'succeeded') {
-    const { content } = record.run.output as unknown as { content: Partial<Outputs['remover']> & { decision: Decision } };
-    return { ...content.decision, patch: content.patch ?? null, remarks: content.remarks ?? null };
+    const outputs = record.run.steps.map(({ nodeId, output }) => [nodeId, (output as { content?: JsonValue } | undefined)?.content]);
+    return collectResult(Object.fromEntries(outputs) as Partial<Outputs>);
   }
   const failed = record.run.steps.findLast((step) => step.status === 'failed');
   return failure(failed === undefined ? `the workflow ${record.status}` : `${failed.nodeId}: ${failed.error}`);
 }
 
+function collectResult(done: Partial<Outputs>): NoteResult {
+  const decision = done.versions?.decision ?? done.judge!.decision;
+  return { ...decision, patch: done.remover?.patch ?? null, remarks: done.remover?.remarks ?? null, gate: gateOutcome(done) };
+}
+
+function gateOutcome(done: Partial<Outputs>): GateOutcome | null {
+  if (done.publish === undefined) return null;
+  const publication = done.publish_again?.publication ?? done.publish.publication;
+  const merged = done.merge !== undefined && done.merge.problem === null;
+  return { pull: publication?.pull ?? null, url: publication?.url ?? null, merged, says: explainGate(done, publication) };
+}
+
+function explainGate(done: Partial<Outputs>, publication: Publication | null): string {
+  const { publish: first, check, repair, rejudge, publish_again: second, check_again: again, merge: end } = done;
+  if (first!.problem !== null) return `the pull request could not be opened: ${first!.problem}`;
+  if (publication === null) return 'main already has this probe and patch';
+  const commit = publication.commit.slice(0, 7);
+  if (end?.problem === null) return `merged, after SonarQube passed commit ${commit}`;
+  if (end !== undefined) return `SonarQube passed it, but it could not be merged: ${end.problem}`;
+  if ((again ?? check!).status === 'missing') return `SonarQube gave no result for commit ${commit} in time`;
+  const why = `SonarQube failed it (${(again ?? check!).problems.join('; ')})`;
+  if (again !== undefined) return `${why}, also after one repair`;
+  if (repair!.probe === null) return `${why}, and the repair did not work: ${repair!.problem}`;
+  if (rejudge!.decision.verdict !== 'healed') return `${why}, and the repaired probe gives ${rejudge!.decision.verdict}`;
+  return `${why}, and the repaired probe could not be pushed: ${second!.problem}`;
+}
+
 function failure(reason: string): NoteResult {
-  return { verdict: 'error', reason, patch: null, remarks: null };
+  return { verdict: 'error', reason, patch: null, remarks: null, gate: null };
 }
 
 function errorText(error: unknown): string {

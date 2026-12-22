@@ -2,37 +2,50 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, test } from 'node:test';
+import { afterEach, beforeEach, describe, test } from 'node:test';
 import { NightLog } from '../src/night-log.ts';
 import { openStore } from '../src/state.ts';
 import { runNote, savedResult } from '../src/workflow.ts';
 import type { CrewContext } from '../src/workflow.ts';
 import { createFakeWorld } from './crew-fakes.ts';
 import type { FakeWorld, FakeWorldOptions } from './crew-fakes.ts';
+import { readOwnRepo, startSonar } from './own-repo-fake.ts';
+import type { FakeSonar } from './own-repo-fake.ts';
 
 const realPath = process.env['PATH'];
 let temp: string;
 let context: CrewContext;
 let world: FakeWorld;
+let sonar: FakeSonar;
 
-beforeEach(() => {
+beforeEach(async () => {
   temp = mkdtempSync(join(tmpdir(), 'castoff-test-'));
   const workDir = join(temp, 'work');
   mkdirSync(workDir);
   context = {
     root: temp,
+    run: 'the-run',
+    runDir: join(temp, 'run'),
     workDir,
     store: openStore(temp),
     log: NightLog.start(join(temp, 'runs')),
     waitMs: 10,
     noteMs: 60_000,
+    gate: { pollMs: 5, limitMs: 30 },
   };
+  mkdirSync(join(temp, 'world'));
+  sonar = await startSonar(join(temp, 'world'));
+  process.env['SONAR_HOST_URL'] = sonar.url;
 });
-afterEach(() => {
+afterEach(async () => {
+  await sonar.close();
+  delete process.env['SONAR_HOST_URL'];
   process.env['PATH'] = realPath;
   context.log.stop();
   rmSync(temp, { recursive: true, force: true });
 });
+
+const TO_REMOVER = ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover'];
 
 const runIn = (options: FakeWorldOptions = {}) => {
   world = createFakeWorld(join(temp, 'world'), options);
@@ -47,12 +60,23 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
   assert.deepEqual(result, {
     verdict: 'healed',
     reason: 'old exited 1, 1, 1, current exited 0, 0, 0',
-    patch: 'probes/n/removal.patch',
+    patch: 'run/probes/n/removal.patch',
     remarks: 'Removed it.',
+    gate: {
+      pull: 1,
+      url: 'https://github.com/phoenix-2203/castoff/pull/1',
+      merged: true,
+      says: 'merged, after SonarQube passed commit c1',
+    },
   });
-  assert.deepEqual(stepsDone(), ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover']);
-  assert.match(readFileSync(join(temp, 'probes/n/probe.mjs'), 'utf8'), /buggy\.broken/);
-  assert.match(readFileSync(join(temp, 'probes/n/removal.patch'), 'utf8'), /^-workaround\(\);$/m);
+  assert.deepEqual(stepsDone(), [...TO_REMOVER, 'branch', 'pull', 'merge']);
+  const probe = readFileSync(join(temp, 'run/probes/n/probe.mjs'), 'utf8');
+  const patch = readFileSync(join(temp, 'run/probes/n/removal.patch'), 'utf8');
+  assert.match(probe, /buggy\.broken/);
+  assert.match(patch, /^-workaround\(\);$/m);
+  const { commits, refs, pulls } = readOwnRepo(join(temp, 'world'));
+  assert.deepEqual(commits[refs['main']!], { 'probes/n/probe.mjs': probe, 'probes/n/removal.patch': patch });
+  assert.equal(pulls[0]!.branch, 'castoff/the-run/n');
   assert.deepEqual(readdirSync(context.workDir), []);
   assert.deepEqual(await savedResult(context.store, 'n'), result);
 });
@@ -61,7 +85,63 @@ test('only healed goes on to the Remover', async () => {
   const result = await runIn({ probe: 'process.exit(1);' });
   assert.equal(result.verdict, 'still_broken');
   assert.equal(stepsDone().at(-1), 'install-2.0.0');
-  assert.ok(!existsSync(join(temp, 'probes/n/removal.patch')));
+  assert.ok(!existsSync(join(temp, 'run/probes/n/removal.patch')));
+  assert.equal(result.gate, null);
+});
+
+test('the pull request says what was not tested, and its links leave no mention elsewhere', async () => {
+  await runIn({ probe: `import buggy from 'buggy';\nconsole.log('see https://github.com/a/b/issues/1');\nprocess.exit(buggy.broken ? 1 : 0);` });
+  const { title, body } = readOwnRepo(join(temp, 'world')).pulls[0]!;
+  assert.equal(title, 'Add probe and patch for n');
+  assert.match(body, /The project's own tests were not run/);
+  assert.match(body, /`buggy 2\.0\.0`: the bug is gone, three times out of three\. Read from `package\.json`/);
+  // GitHub makes no mention of a link that is code.
+  const outsideCode = body.replace(/````text\n[\s\S]*?\n````/g, '').replace(/`[^`]*`/g, '');
+  assert.match(body, /github\.com/);
+  assert.doesNotMatch(outsideCode, /github\.com|#\d/);
+});
+
+describe('when SonarQube does not pass the pull request', () => {
+  const gated = async (options: FakeWorldOptions) => {
+    const { verdict, gate } = await runIn(options);
+    // The verdict was proved before, and stays.
+    assert.equal(verdict, 'healed');
+    return { ...gate!, steps: stepsDone().slice(TO_REMOVER.length) };
+  };
+  const judged = ['install-1.0.0', 'install-2.0.0'];
+
+  test('it is repaired once, judged again and merged at the new commit', async () => {
+    const { merged, says, steps } = await gated({ sonar: ['ERROR', 'OK'] });
+    assert.deepEqual([merged, says], [true, 'merged, after SonarQube passed commit c2']);
+    assert.deepEqual(steps, ['branch', 'pull', 'repair', ...judged, 'push', 'merge']);
+    const { commits, refs } = readOwnRepo(join(temp, 'world'));
+    assert.match(commits[refs['main']!]!['probes/n/probe.mjs']!, /\/\/ repaired/);
+  });
+
+  test('a second failure leaves it open', async () => {
+    const { pull, merged, says, steps } = await gated({ sonar: ['ERROR'] });
+    assert.deepEqual([pull, merged], [1, false]);
+    assert.match(says, /^SonarQube failed it \(new_duplicated_lines_density is 12\.5.*javascript:S1.*\), also after one repair$/);
+    assert.deepEqual(steps, ['branch', 'pull', 'repair', ...judged, 'push']);
+  });
+
+  test('a repaired probe that proves nothing is not pushed', async () => {
+    const { merged, says, steps } = await gated({ sonar: ['ERROR', 'OK'], repairedProbe: 'process.exit(0);' });
+    assert.equal(merged, false);
+    assert.match(says, /and the repaired probe gives not_reproduced$/);
+    assert.deepEqual(steps, ['branch', 'pull', 'repair', ...judged]);
+  });
+
+  test('a missing or old result leaves it open, without a repair', async () => {
+    for (const says of ['NONE', 'OLD'] as const) {
+      rmSync(join(temp, 'world'), { recursive: true, force: true });
+      context.store = openStore(join(temp, says));
+      const outcome = await gated({ sonar: [says] });
+      assert.equal(outcome.merged, false);
+      assert.equal(outcome.says, 'SonarQube gave no result for commit c1 in time');
+      assert.deepEqual(outcome.steps, ['branch', 'pull']);
+    }
+  });
 });
 
 const decidedEarly: [string, FakeWorldOptions, string, RegExp][] = [

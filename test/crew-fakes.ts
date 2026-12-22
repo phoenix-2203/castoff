@@ -12,6 +12,8 @@ export interface FakeWorld {
   effects(): string[];
   /** While this file exists, the named step hangs after it starts. */
   holdFile(step: string): string;
+  /** While this file exists, the named step hangs after its work is done, before it answers. */
+  holdAfterFile(step: string): string;
   note(id: string): Note;
 }
 
@@ -19,6 +21,8 @@ export interface FakeWorldOptions {
   issue?: object;
   reading?: object;
   probe?: string;
+  /** What Tirion makes of the probe when SonarQube failed it. */
+  repairedProbe?: string;
   wanted?: string;
   /** What SonarQube says about each commit in our own repo. */
   sonar?: SonarPlan;
@@ -76,6 +80,9 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       await step('reader', () => say(${JSON.stringify(JSON.stringify(reading))}));
     } else if (prompt.startsWith('Write one file')) {
       await step('prover', () => { fs.writeFileSync('probe.mjs', ${JSON.stringify(probe)}); say('Wrote it.'); });
+    } else if (prompt.startsWith('Edit one file, \`probe.mjs\`')) {
+      await step('repair', () => { fs.writeFileSync('probe.mjs', ${JSON.stringify(options.repairedProbe ?? `${probe}// repaired
+`)}); say('Repaired it.'); });
     } else {
       await step('remover', () => { fs.writeFileSync(${JSON.stringify(FILE)}, 'one();\\ntwo();\\n'); say('Removed it.'); });
     }`;
@@ -108,6 +115,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     path: installFakes(join(dir, 'bin'), { tirion, npm, gh }),
     effects: () => (existsSync(effectsFile) ? readFileSync(effectsFile, 'utf8').trimEnd().split('\n') : []),
     holdFile,
+    holdAfterFile: (step) => join(dir, `hold-after-${step}`),
     note: (id) => ({ id, repo: 'o/project', path: FILE, text: 'remove once fixed', url: URL }),
   };
 }
