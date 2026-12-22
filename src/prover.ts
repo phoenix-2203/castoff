@@ -17,10 +17,28 @@ export async function writeProbe(
   file: string,
   options: TirionOptions,
 ): Promise<string> {
+  return editProbe({ prompt: proverPrompt(subject), before: null, file }, options);
+}
+
+/** Has Tirion fix what SonarQube found in a probe. Saves it at `file` and returns its new source. */
+export async function repairProbe(
+  { probe, problems, file }: { probe: string; problems: readonly string[]; file: string },
+  options: TirionOptions,
+): Promise<string> {
+  const repaired = await editProbe({ prompt: repairPrompt(problems), before: probe, file }, options);
+  if (repaired === probe) throw new Error('Tirion changed nothing in the probe');
+  return repaired;
+}
+
+async function editProbe(
+  { prompt, before, file }: { prompt: string; before: string | null; file: string },
+  options: TirionOptions,
+): Promise<string> {
   const dir = await mkdtemp(join(options.workDir, 'prover-'));
   try {
     await copyProbeKit(dir);
-    const answer = await editWithTirion(dir, proverPrompt(subject), options);
+    if (before !== null) await writeFile(join(dir, 'probe.mjs'), before);
+    const answer = await editWithTirion(dir, prompt, options);
     const probe = await readFile(join(dir, 'probe.mjs'), 'utf8').catch(() => '');
     if (probe.trim() === '') throw new Error(`Tirion did not write probe.mjs. It said: ${answer}`);
     await saveFile(file, probe);
@@ -28,6 +46,19 @@ export async function writeProbe(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+export function repairPrompt(problems: readonly string[]): string {
+  return `Edit one file, \`probe.mjs\`, in the current folder. SonarQube failed it. Fix every problem it found:
+
+${DATA_RULE}
+
+${asData('SONARQUBE PROBLEMS', problems.join('\n'))}
+
+- Fix the cause. Never add NOSONAR or any other comment that hides an issue.
+- The script must go on showing the same bug in the same way, with the same exit codes and at least the same waiting time.
+- For duplicated lines, use what \`probe-kit.mjs\` has instead of repeating it, and shorten the rest.
+- Change no other file.`;
 }
 
 /** Writes the whole file or nothing, so a kill never leaves half of one. */

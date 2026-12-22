@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { gh, ghJson } from './github.ts';
 import { assertPackageName, npmEnv } from './judge.ts';
 import { LOCKFILES, readLockedVersion } from './lockfile.ts';
 import { parseLink } from './notes.ts';
@@ -41,14 +42,14 @@ const MAX_BODY = 20_000;
 
 export async function readIssue(url: string, signal?: AbortSignal): Promise<LinkedIssue> {
   const { repo, number } = parseLink(url);
-  const issue = JSON.parse((await gh(`repos/${repo}/issues/${number}`, signal))!) as {
+  const issue = await ghJson<{
     title: string;
     body: string | null;
     state: 'open' | 'closed';
     state_reason: string | null;
     closed_at: string | null;
     pull_request?: { merged_at: string | null };
-  };
+  }>(`repos/${repo}/issues/${number}`, { signal });
   const mergedAt = issue.pull_request?.merged_at ?? null;
   return {
     kind: issue.pull_request === undefined ? 'issue' : 'pull_request',
@@ -62,8 +63,8 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
 }
 
 export async function readSource(note: Note, signal?: AbortSignal): Promise<Source> {
-  const { sha: commit } = JSON.parse((await gh(`repos/${note.repo}/commits/HEAD`, signal))!) as { sha: string };
-  const readFile = (path: string, optional = false) => gh(contentsPath(note.repo, path, commit), signal, { raw: true, optional });
+  const { sha: commit } = await ghJson<{ sha: string }>(`repos/${note.repo}/commits/HEAD`, { signal });
+  const readFile = (path: string, optional = false) => gh(contentsPath(note.repo, path, commit), { signal, raw: true, optional });
 
   const text = (await readFile(note.path))!;
   const manifests: Manifest[] = [];
@@ -118,12 +119,12 @@ async function readLockfile(
   signal: AbortSignal | undefined,
 ): Promise<{ version: string; from: string } | null> {
   for (const dir of foldersUpFrom(manifestDir)) {
-    const listing = await gh(contentsPath(repo, dir, commit), signal, { optional: true });
-    const names = new Set((JSON.parse(listing ?? '[]') as { name: string }[]).map(({ name }) => name));
+    const listing = await ghJson<{ name: string }[]>(contentsPath(repo, dir, commit), { signal, optional: true });
+    const names = new Set((listing ?? []).map(({ name }) => name));
     const files = LOCKFILES.filter((file) => names.has(file));
     for (const file of files) {
       const from = join(dir, file);
-      const text = await gh(contentsPath(repo, from, commit), signal, { raw: true });
+      const text = await gh(contentsPath(repo, from, commit), { signal, raw: true });
       const version = readLockedVersion(file, text!, { dir: relative(dir, manifestDir) || '.', packageName, wanted });
       if (version !== null) return { version, from };
     }
@@ -137,7 +138,7 @@ function foldersUpFrom(dir: string): string[] {
   return dir === '.' ? ['.'] : [dir, ...foldersUpFrom(dirname(dir))];
 }
 
-function contentsPath(repo: string, path: string, commit: string): string {
+export function contentsPath(repo: string, path: string, commit: string): string {
   const encoded = path === '.' ? '' : path.split('/').map(encodeURIComponent).join('/');
   return `repos/${repo}/contents/${encoded}?ref=${commit}`;
 }
@@ -174,18 +175,3 @@ async function npmView(args: readonly string[], signal: AbortSignal | undefined)
   }
 }
 
-/** Reads from the GitHub API. Null only when `optional` is set and there is nothing at that path. */
-async function gh(
-  path: string,
-  signal: AbortSignal | undefined,
-  { raw = false, optional = false } = {},
-): Promise<string | null> {
-  const args = ['api', path, ...(raw ? ['--header', 'Accept: application/vnd.github.raw+json'] : [])];
-  // gh is trusted with our environment: its login can be there.
-  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-  const options = { cwd: tmpdir(), env, timeoutMs: COMMAND_TIMEOUT_MS, signal, maxOutput: Infinity };
-  const result = await run('gh', args, options);
-  if (result.exitCode === 0) return result.stdout;
-  if (optional && result.stderr.includes('HTTP 404')) return null;
-  throw commandError(`gh api ${path}`, result.timedOut ? 'timed out' : result.stderr);
-}

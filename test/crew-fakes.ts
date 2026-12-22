@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Note } from '../src/notes.ts';
 import { fakeGh, installFakes } from './fakes.ts';
+import { createOwnRepo, ownRepoGh } from './own-repo-fake.ts';
+import type { SonarPlan } from './own-repo-fake.ts';
 
 export interface FakeWorld {
   /** A PATH with fake tirion, gh and npm. */
@@ -18,6 +20,8 @@ export interface FakeWorldOptions {
   reading?: object;
   probe?: string;
   wanted?: string;
+  /** What SonarQube says about each commit in our own repo. */
+  sonar?: SonarPlan;
   /** Fake Tirion fails its first call with this message. */
   tirionFailsOnce?: string;
 }
@@ -32,6 +36,7 @@ export const SOURCE = `one();\n// remove once fixed: ${URL}\nworkaround();\ntwo(
  */
 export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): FakeWorld {
   mkdirSync(dir, { recursive: true });
+  createOwnRepo(dir, options.sonar ?? ['OK']);
   const effectsFile = join(dir, 'effects.log');
   const holdFile = (step: string) => join(dir, `hold-${step}`);
   const reading = { link: 'workaround', packageName: 'buggy', extraPackages: [], bug: 'It breaks.', cannotTest: null, ...options.reading };
@@ -53,6 +58,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       while (fs.existsSync(${JSON.stringify(join(dir, 'hold-'))} + name)) await new Promise((r) => setTimeout(r, 20));
       await work();
       fs.appendFileSync(${JSON.stringify(effectsFile)}, 'done ' + name + '\\n');
+      while (fs.existsSync(${JSON.stringify(join(dir, 'hold-after-'))} + name)) await new Promise((r) => setTimeout(r, 20));
     };`;
 
   const tirion = `${track}
@@ -89,6 +95,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     }`;
 
   const gh = `${track}
+    ${ownRepoGh(dir)}
     if (process.argv[3].includes('/issues/')) await step('issue', () => {});
     ${fakeGh({
       'repos/dep/buggy/issues/7': issue,
