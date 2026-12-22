@@ -13,6 +13,8 @@ export interface Note {
   text: string;
   /** The issue or pull request the comment links to. */
   url: string;
+  /** From the Scout. Higher is more likely to be testable. */
+  rank?: number;
 }
 
 export interface IssueLink {
@@ -47,11 +49,12 @@ export function parseNotes(json: string): Note[] {
 
 function parseNote(value: unknown, index: number): Note {
   const fields = (value ?? {}) as Record<string, unknown>;
-  const field = (name: keyof Note, valid: (text: string) => boolean): string => {
+  const field = (name: Exclude<keyof Note, 'rank'>, valid: (text: string) => boolean): string => {
     const text = fields[name];
     if (typeof text !== 'string' || !valid(text)) throw new Error(`note ${index + 1} has a bad ${name}`);
     return text;
   };
+  const { rank } = fields;
   return {
     // The id and the path become file names, so neither may climb out of its folder.
     id: field('id', (text) => ID.test(text)),
@@ -59,6 +62,7 @@ function parseNote(value: unknown, index: number): Note {
     path: field('path', (text) => text.split('/').every((part) => part !== '' && part !== '.' && part !== '..')),
     text: field('text', (text) => text.trim() !== ''),
     url: field('url', (text) => LINK.test(text)),
+    ...(typeof rank === 'number' ? { rank } : {}),
   };
 }
 

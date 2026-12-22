@@ -62,7 +62,7 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
   };
 }
 
-export async function readSource(note: Note, signal?: AbortSignal): Promise<Source> {
+export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: AbortSignal): Promise<Source> {
   const { sha: commit } = await ghJson<{ sha: string }>(`repos/${note.repo}/commits/HEAD`, { signal });
   const readFile = (path: string, optional = false) => gh(contentsPath(note.repo, path, commit), { signal, raw: true, optional });
 
