@@ -10,8 +10,7 @@ type Parts = readonly [major: number, minor: number, patch: number];
  *
  * @param publishedAt npm's `time` field: version to ISO date. Its `created` and `modified` keys are ignored.
  * @param fixedAt ISO date of the fix.
- * @param current The exact version the project's own files ask for. A range is refused: it does not say
- *   which version the project uses.
+ * @param current The exact version the project uses, never a range.
  */
 export function pickVersions(
   publishedAt: Readonly<Record<string, string>>,
@@ -36,6 +35,17 @@ export function pickVersions(
 
 export function isExactStable(version: string): boolean {
   return parseStable(version) !== null;
+}
+
+/** The highest version that is not a pre-release. */
+export function highestStable(versions: readonly string[]): string | undefined {
+  return versions.filter(isExactStable).sort((a, b) => compare(parseStable(b)!, parseStable(a)!))[0];
+}
+
+/** Whether npm would read this as a range of versions, not as a tag, a link or another package. */
+export function isRange(wanted: string): boolean {
+  const parts = wanted.split(/[\s|]+/).filter((part) => part !== '');
+  return parts.every((part) => /^(?:[\^~<>=]*v?[\dxX*][\d.xX*]*(?:-[0-9A-Za-z.-]+)?|[<>=~^]+|-)$/.test(part));
 }
 
 function parseStable(version: string): Parts | null {

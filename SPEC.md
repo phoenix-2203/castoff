@@ -16,7 +16,7 @@ A closed issue is only a hint. It proves nothing.
 
 - **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
 - **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for the old and current runs.
-- **Old version:** the highest stable version published before the fix. **Current version:** the one the project's own files ask for.
+- **Old version:** the highest stable version published before the fix. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range.
 
 ## Verdicts
 
@@ -28,7 +28,7 @@ A closed issue is only a hint. It proves nothing.
 | `flaky` | The three runs disagree |
 | `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
 | `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |
-| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or the current version cannot be read exactly from the project's files |
+| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or neither the lockfile nor the range gives the current version |
 | `error` | Something broke. Say what |
 
 Unknown is never counted as healed.
@@ -46,7 +46,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Judge | code | Runs the probe on both versions, gives the verdict |
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check passes on that exact commit |
-| Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run |
+| Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run, and beside every version where it was read from |
 
 - The Reader is an Omega agent. Its model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
 - Every file change is made by headless Tirion (`tirion --prompt`), started by Omega's subagent runner.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { pickVersions } from '../src/versions.ts';
+import { highestStable, isRange, pickVersions } from '../src/versions.ts';
 
 // Real dates from npm. The fix is the commit that closed jsdom/jsdom#3029.
 const jsdom = {
@@ -52,6 +52,20 @@ describe('old version', () => {
   test('throws on a bad fix date', () => {
     assert.throws(() => old(after, 'yesterday'), /not a date: yesterday/);
   });
+});
+
+test('highestStable goes by number and leaves out pre-releases', () => {
+  assert.equal(highestStable(['1.9.0', '1.10.0', '2.0.0-rc.1', '1.2.0']), '1.10.0');
+  assert.equal(highestStable(['2.0.0-rc.1']), undefined);
+});
+
+test('isRange tells ranges from everything else package.json can hold', () => {
+  for (const range of ['^1.2.3', '~1.2', '1.x', '*', '', '>=1.0.0 <2.0.0', '>= 1.2', '^1 || ^2', '1.0.0 - 2.0.0', '^2.0.0-rc.1']) {
+    assert.equal(isRange(range), true, range);
+  }
+  for (const other of ['latest', 'next', 'catalog:', 'workspace:*', 'npm:other@^1.0.0', 'github:o/r', 'o/r', 'file:../x', 'https://a.b/c.tgz']) {
+    assert.equal(isRange(other), false, other);
+  }
 });
 
 describe('current version', () => {

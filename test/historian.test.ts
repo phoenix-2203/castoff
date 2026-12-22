@@ -94,20 +94,67 @@ test('readSource reads the file and every package.json above it from one commit'
 
 describe('readCurrentVersion', () => {
   const manifests = [
-    { path: 'packages/a/package.json', wanted: { react: '^19.0.0', vite: 'catalog:' } },
-    { path: 'package.json', wanted: { jsdom: '31.0.1', react: '19.0.0', next: '16.0.0-rc.1' } },
+    {
+      path: 'packages/a/package.json',
+      wanted: { react: '^19.0.0', vite: 'catalog:', yarned: 'npm:^2.0.0', forked: 'github:o/forked', next: '^16.0.0-rc.1', tagged: 'latest' },
+    },
+    { path: 'package.json', wanted: { jsdom: '31.0.1', react: '19.0.0' } },
   ];
+  const read = (name: string) => readCurrentVersion('o/r', { commit: 'abc', manifests }, name);
+  const listing = (...names: string[]) => names.map((name) => ({ name }));
+  const lock = (versions: Record<string, string>) => {
+    const lines = Object.entries(versions).map(([name, version]) => `      ${name}:\n        version: ${version}\n`);
+    return `importers:\n  packages/a:\n    dependencies:\n${lines.join('')}`;
+  };
+  /** npm answers for a range with every version in it. */
+  const npm = `
+    if (process.argv[3] === 'react@^19.0.0') console.log('["19.0.0","19.2.0","19.10.0","19.11.0-rc.1"]');
+    else { console.error('npm error 404 No match found for version ' + process.argv[3]); process.exit(1); }`;
 
-  test('is the exact version from the nearest package.json', () => {
-    assert.deepEqual(readCurrentVersion(manifests, 'jsdom'), { version: '31.0.1' });
+  test('is the exact version in the nearest package.json, without looking further', async () => {
+    use({ gh: 'process.exit(1);', npm: 'process.exit(1);' });
+    assert.deepEqual(await read('jsdom'), { version: '31.0.1', from: 'package.json' });
   });
 
-  test('says why when it cannot be read exactly', () => {
-    const problem = (name: string) => (readCurrentVersion(manifests, name) as { problem: string }).problem;
-    assert.equal(problem('react'), 'packages/a/package.json asks for react "^19.0.0", which is not an exact stable version');
-    assert.match(problem('vite'), /asks for vite "catalog:"/);
-    assert.match(problem('next'), /not an exact stable version/);
-    assert.equal(problem('toString'), 'no package.json above the file asks for toString');
+  test('is the one in the lockfile above the package.json that asked', async () => {
+    use({
+      gh: fakeGh({
+        'repos/o/r/contents/packages/a?ref=abc': listing('package.json', 'src'),
+        'repos/o/r/contents/packages?ref=abc': listing('a'),
+        'repos/o/r/contents/?ref=abc': listing('package.json', 'pnpm-lock.yaml'),
+        'repos/o/r/contents/pnpm-lock.yaml?ref=abc': lock({ react: '19.2.0', vite: '8.0.1', next: '16.0.0-rc.4' }),
+      }),
+      npm,
+    });
+    assert.deepEqual(await read('react'), { version: '19.2.0', from: 'pnpm-lock.yaml' });
+    assert.deepEqual(await read('vite'), { version: '8.0.1', from: 'pnpm-lock.yaml' });
+    assert.deepEqual(await read('next'), { problem: 'pnpm-lock.yaml holds next 16.0.0-rc.4, which is a pre-release' });
+  });
+
+  test('without a readable lockfile, is the highest stable one the range allows', async () => {
+    const fromRange = { version: '19.10.0', from: 'the range ^19.0.0 in packages/a/package.json' };
+    use({ gh: fakeGh({}), npm });
+    assert.deepEqual(await read('react'), fromRange);
+    const broken = { 'repos/o/r/contents/?ref=abc': listing('yarn.lock'), 'repos/o/r/contents/yarn.lock?ref=abc': '<<<<<<<' };
+    use({ gh: fakeGh(broken), npm });
+    assert.deepEqual(await read('react'), fromRange);
+  });
+
+  test('says why when neither works', async () => {
+    use({ gh: fakeGh({}), npm });
+    const problem = async (name: string) => ((await read(name)) as { problem: string }).problem;
+    assert.match(await problem('forked'), /asks for forked "github:o\/forked", which is not a version from npm/);
+    assert.match(await problem('vite'), /asks for vite "catalog:", and no readable lockfile says which version that is/);
+    assert.match(await problem('tagged'), /asks for tagged "latest", and no readable lockfile/);
+    assert.match(await problem('yarned'), /asks for yarned "\^2\.0\.0", which no stable release matches/);
+    assert.equal(await problem('toString'), 'no package.json above the file asks for toString');
+  });
+
+  test('waits when GitHub or npm is limited, instead of falling back', async () => {
+    use({ gh: `console.error('gh: API rate limit exceeded (HTTP 403)'); process.exit(1);`, npm });
+    await assert.rejects(read('react'), WaitError);
+    use({ gh: fakeGh({}), npm: `console.error('npm error code E429'); process.exit(1);` });
+    await assert.rejects(read('react'), WaitError);
   });
 });
 

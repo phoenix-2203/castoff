@@ -60,6 +60,8 @@ interface Outputs {
     decision: Decision | null;
     versions: VersionPick | null;
     extraPackages: Record<string, string>;
+    /** What each package's current version was read from. */
+    currentFrom: Record<string, string>;
   };
   prover: { probe: string };
   judge: { decision: Decision };
@@ -140,9 +142,10 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       }),
       agentStep('reader', reader, { inputFrom: 'nodes.issue.content.readerPrompt' }),
       step('versions', 'historian', async ({ issue: { issue, source }, reader: answer }) => {
-        const output = await lookUpVersions(issue, source, parseReading(answer), signal);
-        const { reading, versions, extraPackages, decision } = output;
-        return { output, summary: { packageName: reading.packageName, versions: { ...versions }, extraPackages, decision: decision && { ...decision } } };
+        const output = await lookUpVersions(note.repo, issue, source, parseReading(answer), signal);
+        const { reading, versions, extraPackages, currentFrom, decision } = output;
+        const summary = { packageName: reading.packageName, versions: { ...versions }, extraPackages, currentFrom };
+        return { output, summary: { ...summary, decision: decision && { ...decision } } };
       }),
       step('prover', 'prover', async ({ issue: { issue }, versions: { reading } }) => {
         const file = join(probeDir, 'probe.mjs');
@@ -219,6 +222,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
 }
 
 async function lookUpVersions(
+  repo: string,
   issue: LinkedIssue,
   source: Source,
   reading: Reading,
@@ -227,21 +231,23 @@ async function lookUpVersions(
   const { kind, state, stateReason, merged } = issue;
   const facts = { kind, state, stateReason, merged, link: reading.link, cannotTest: reading.cannotTest };
   const decided = decideFromFacts(facts);
-  if (decided !== null) return { facts, reading, decision: decided, versions: null, extraPackages: {} };
+  if (decided !== null) return { facts, reading, decision: decided, versions: null, extraPackages: {}, currentFrom: {} };
 
   const packageName = reading.packageName!;
   const exact: Record<string, string> = {};
+  const currentFrom: Record<string, string> = {};
   for (const name of [packageName, ...reading.extraPackages]) {
-    const current = readCurrentVersion(source.manifests, name);
+    const current = await readCurrentVersion(repo, source, name, signal);
     if ('problem' in current) {
       const untestable = { ...facts, cannotTest: current.problem };
-      return { facts: untestable, reading, decision: decideFromFacts(untestable), versions: null, extraPackages: {} };
+      return { facts: untestable, reading, decision: decideFromFacts(untestable), versions: null, extraPackages: {}, currentFrom };
     }
     exact[name] = current.version;
+    currentFrom[name] = current.from;
   }
   const { [packageName]: current, ...extraPackages } = exact;
   const versions = pickVersions(await readPublishDates(packageName, signal), issue.fixedAt!, current!);
-  return { facts, reading, decision: null, versions, extraPackages };
+  return { facts, reading, decision: null, versions, extraPackages, currentFrom };
 }
 
 /** The newest saved run of a note, if it has one. */

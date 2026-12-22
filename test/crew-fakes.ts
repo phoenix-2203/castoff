@@ -76,7 +76,9 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
 
   const time = { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
   const npm = `${track}
-    if (process.argv[2] === 'view') {
+    if (process.argv[2] === 'view' && process.argv[3] !== 'buggy') {
+      console.log('"2.0.0"');
+    } else if (process.argv[2] === 'view') {
       await step('versions', () => console.log(${JSON.stringify(JSON.stringify({ time, versions: Object.keys(time) }))}));
     } else {
       const { buggy } = JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies;

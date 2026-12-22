@@ -69,7 +69,7 @@ const decidedEarly: [string, FakeWorldOptions, string, RegExp][] = [
   ['not planned', { issue: { state_reason: 'not_planned' } }, 'not_fixed_upstream', /not planned/],
   ['unmerged', { issue: { pull_request: { merged_at: null } } }, 'not_fixed_upstream', /without merging/],
   ['needs a browser', { reading: { cannotTest: 'needs a browser', packageName: null } }, 'cannot_test', /needs a browser/],
-  ['current version is a range', { wanted: '^2.0.0' }, 'cannot_test', /package\.json asks for buggy "\^2\.0\.0"/],
+  ['current version is not from npm', { wanted: 'github:o/buggy' }, 'cannot_test', /package\.json asks for buggy "github:o\/buggy"/],
   ['extra package is not in the project', { reading: { extraPackages: ['helper'] } }, 'cannot_test', /asks for helper/],
 ];
 for (const [name, options, verdict, reason] of decidedEarly) {
@@ -80,6 +80,13 @@ for (const [name, options, verdict, reason] of decidedEarly) {
     assert.ok(!stepsDone().includes('prover'));
   });
 }
+
+test('the log says where the current version came from', async () => {
+  assert.equal((await runIn({ wanted: '^2.0.0' })).verdict, 'healed');
+  const looked = events().find(({ event, result }) => event === 'step_done' && result.currentFrom !== undefined);
+  assert.deepEqual(looked.result.versions, { old: '1.0.0', current: '2.0.0' });
+  assert.deepEqual(looked.result.currentFrom, { buggy: 'the range ^2.0.0 in package.json' });
+});
 
 test('an answer that fails the checks is an error that says so', async () => {
   const result = await runIn({ reading: { link: 'healed' } });
