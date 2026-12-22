@@ -1,0 +1,58 @@
+/** A comment that ties a piece of code to a GitHub issue or pull request. */
+export interface Note {
+  /** Names the note in logs, saved state and the `probes/` folder. */
+  id: string;
+  /** `owner/name` of the project the note is in. */
+  repo: string;
+  /** The file that holds the note, from the root of the project. */
+  path: string;
+  /** The comment itself. */
+  text: string;
+  /** The issue or pull request the comment links to. */
+  url: string;
+}
+
+export interface IssueLink {
+  repo: string;
+  number: number;
+}
+
+const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
+const LINK = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)$/;
+
+/** Reads a notes file: a JSON array of notes. Throws on anything that is not a clean note. */
+export function parseNotes(json: string): Note[] {
+  const value: unknown = JSON.parse(json);
+  if (!Array.isArray(value)) throw new Error('the notes file must hold a JSON array');
+  const notes = value.map(parseNote);
+  const ids = new Set<string>();
+  for (const { id } of notes) {
+    if (ids.has(id)) throw new Error(`two notes have the id ${id}`);
+    ids.add(id);
+  }
+  return notes;
+}
+
+function parseNote(value: unknown, index: number): Note {
+  const fields = (value ?? {}) as Record<string, unknown>;
+  const field = (name: keyof Note, valid: (text: string) => boolean): string => {
+    const text = fields[name];
+    if (typeof text !== 'string' || !valid(text)) throw new Error(`note ${index + 1} has a bad ${name}`);
+    return text;
+  };
+  return {
+    // The id and the path become file names, so neither may climb out of its folder.
+    id: field('id', (text) => ID.test(text)),
+    repo: field('repo', (text) => REPO.test(text)),
+    path: field('path', (text) => text.split('/').every((part) => part !== '' && part !== '.' && part !== '..')),
+    text: field('text', (text) => text.trim() !== ''),
+    url: field('url', (text) => LINK.test(text)),
+  };
+}
+
+export function parseLink(url: string): IssueLink {
+  const match = LINK.exec(url);
+  if (match === null || !REPO.test(match[1]!)) throw new Error(`not a GitHub issue or pull request: ${url}`);
+  return { repo: match[1]!, number: Number(match[2]) };
+}
