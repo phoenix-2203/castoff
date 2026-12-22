@@ -36,8 +36,10 @@ const MAX_OUTPUT = 20_000;
 const PACKAGE_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
-// Node exits 1 on an uncaught error, which would read as "bug present". A crash proves nothing.
-const GUARD = `process.on('uncaughtException', (error) => {
+// Node exits 0 when a script just ends, which would read as "bug absent", and 1 on an uncaught
+// error, which would read as "bug present". Neither proves anything, so both become 2.
+const GUARD = `process.exitCode = 2;
+process.on('uncaughtException', (error) => {
   console.error(error);
   process.exit(2);
 });

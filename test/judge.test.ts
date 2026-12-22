@@ -127,6 +127,13 @@ describe('a crash is "could not tell", never "bug present"', () => {
   });
 });
 
+test('only an explicit exit 0 is "bug absent"', async () => {
+  assert.deepEqual(await exitCodes('1.0.0', `console.log('done')`), [2, 2, 2]);
+  assert.deepEqual(await exitCodes('1.0.0', `process.exit()`), [2, 2, 2]);
+  assert.deepEqual(await exitCodes('1.0.0', `await new Promise(() => {})`), [2, 2, 2]);
+  assert.deepEqual(await exitCodes('1.0.0', `process.exit(0)`), [0, 0, 0]);
+});
+
 describe('install problems', () => {
   test('a version that does not exist throws with npm\'s message', async () => {
     await assert.rejects(exitCodes('9.9.9', ''), /npm install buggy@9\.9\.9 exited 1: [\s\S]*ETARGET/);
