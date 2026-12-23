@@ -1,0 +1,14 @@
+diff --git a/packages/xxscreeps/schema/index.ts b/packages/xxscreeps/schema/index.ts
+index b8a374c..5018132 100644
+--- a/packages/xxscreeps/schema/index.ts
++++ b/packages/xxscreeps/schema/index.ts
+@@ -27,9 +27,3 @@ export class Builder {
+ 		this.materialize = options.materialize ?? false;
+ 	}
+ }
+-
+-// Workaround for TypeScript bug:
+-// https://github.com/microsoft/TypeScript/issues/10530
+-export function assertVariant<Type, Var extends string>(_schema: Type, _variant: Var):
+-		asserts _schema is Extract<Type, { [Variant]: Var }> {
+-}
