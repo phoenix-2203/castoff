@@ -28,6 +28,11 @@ export function versionsFile(root: string, run: string, noteId: string, probe: s
   return join(noteDir(root, run, noteId), `versions-${name}.json`);
 }
 
+/** Where `castoff try` saves the job that it has started for a note, until it has read the result. */
+export function tryFile(root: string, run: string, noteId: string): string {
+  return join(stateDir(root), 'tries', run, `${noteId}.json`);
+}
+
 /** Forgets one note of a run, so that it starts again. */
 export function forgetNote(root: string, run: string, noteId: string): void {
   rmSync(noteDir(root, run, noteId), { recursive: true, force: true });

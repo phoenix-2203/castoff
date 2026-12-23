@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 import { run } from './process.ts';
-import type { RunResult } from './process.ts';
+import type { RunOptions, RunResult } from './process.ts';
 import { commandError, WaitError } from './waiting.ts';
 
 export interface GitHubOptions {
@@ -28,13 +28,26 @@ export async function gh(path: string, options: GitHubOptions = {}): Promise<str
   throw commandError(`gh api ${path}`, result.timedOut ? 'timed out' : result.stderr);
 }
 
-function runGh(args: readonly string[], signal: AbortSignal | undefined, body?: unknown): Promise<RunResult> {
+/** Gets something that is not text. Null when it is larger than `maxBytes`, and no more than that is kept. */
+export async function ghBytes(path: string, maxBytes: number, signal?: AbortSignal): Promise<Buffer | null> {
+  const result = await runGh(['api', path], signal, undefined, { maxOutput: maxBytes + 1, encoding: 'latin1' });
+  if (result.exitCode !== 0) throw commandError(`gh api ${path}`, result.timedOut ? 'timed out' : result.stderr);
+  return result.stdout.length > maxBytes ? null : Buffer.from(result.stdout, 'latin1');
+}
+
+function runGh(
+  args: readonly string[],
+  signal: AbortSignal | undefined,
+  body?: unknown,
+  output: Pick<RunOptions, 'maxOutput' | 'encoding'> = {},
+): Promise<RunResult> {
   return run('gh', args, {
     cwd: tmpdir(),
     env: ourEnv(),
     timeoutMs: COMMAND_TIMEOUT_MS,
     signal,
     maxOutput: Infinity,
+    ...output,
     ...(body === undefined ? {} : { stdin: JSON.stringify(body) }),
   });
 }

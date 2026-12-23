@@ -11,6 +11,8 @@ export interface RunOptions {
   signal?: AbortSignal | undefined;
   /** Characters kept of each output. */
   maxOutput?: number;
+  /** `latin1` gives one character for each byte, for output that is not text. */
+  encoding?: 'utf8' | 'latin1';
 }
 
 export interface RunResult {
@@ -24,14 +26,14 @@ export interface RunResult {
 }
 
 export function run(command: string, args: readonly string[], options: RunOptions): Promise<RunResult> {
-  const { cwd, env, timeoutMs, stdin = '', signal, maxOutput = 20_000 } = options;
+  const { cwd, env, timeoutMs, stdin = '', signal, maxOutput = 20_000, encoding = 'utf8' } = options;
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, signal, killSignal: 'SIGKILL', stdio: 'pipe' });
     let stdout = '';
     let stderr = '';
     let output = '';
     let timedOut = false;
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    child.stdout.setEncoding(encoding).on('data', (chunk: string) => {
       stdout = (stdout + chunk).slice(0, maxOutput);
       output = (output + chunk).slice(0, maxOutput);
     });

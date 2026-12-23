@@ -61,12 +61,14 @@ async function publishFiles({ branch, files, title }: Proposal, signal: AbortSig
   return sha;
 }
 
-async function readRef(branch: string, signal: AbortSignal | undefined): Promise<string | null> {
+/** The newest commit of a branch of our own repo. Null when there is no such branch. */
+export async function readRef(branch: string, signal: AbortSignal | undefined): Promise<string | null> {
   const ref = await ghJson<{ object: { sha: string } }>(`${REPO}/git/ref/heads/${branch}`, { signal, optional: true });
   return ref?.object.sha ?? null;
 }
 
-async function hasFiles(commit: string, files: Record<string, string>, signal: AbortSignal | undefined): Promise<boolean> {
+/** Whether our own repo has exactly these files at a commit. */
+export async function hasFiles(commit: string, files: Record<string, string>, signal: AbortSignal | undefined): Promise<boolean> {
   for (const [path, content] of Object.entries(files)) {
     const saved = await gh(contentsPath(OWN_REPO, path, commit), { signal, raw: true, optional: true });
     if (saved !== content) return false;

@@ -70,6 +70,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check and every GitHub check pass on that exact commit. A missing or old result is never a pass |
 | Reviewer | agent | After the run, with `castoff review`: answers four questions about each patch. Code gives the result |
+| Tester | code | After the run, with `castoff try`: tries each patch in its project, on a machine that GitHub throws away |
 | Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run, and beside every version where it was read from |
 
 - The Reader and the Reviewer are Omega agents. Their model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
@@ -132,6 +133,34 @@ A probe proves something about a package. It says nothing about the patch: the R
 - It takes the crew's lock, so a crew and a review never run at once in the same folder.
 - For a long list, not every use is shown: 15 for each name and 30 of the package. The facts say how many more there are.
 
+## Tries of the patches
+
+Running a stranger's project on this Mac is not safe, so it never happens. `castoff try <run>` runs it on a machine that GitHub throws away. It takes every `healed` note of a finished run that has a patch, when main of our own repo has that same patch now. The others are named on the screen. It is plain code: no model takes part, and a try never changes a verdict.
+
+**The job** is `.github/workflows/try-patch.yml`, started by hand or by `castoff try` only. It tries one patch of one project:
+
+1. Its inputs are a key, the repo name, the commit of the project, the note id, and the commit of our own repo that has the patch. They reach scripts through the environment only, and each is checked before it is used.
+2. It gets the project at that commit and the patch from our own repo, both without a login. The commit of the project is the one the review names, otherwise the one in the log.
+3. It installs with the project's own package manager and the lockfile nearest to the changed file, always without install scripts, on the Node version that the project names. The package manager has the version that `package.json` names, otherwise one that reads that lockfile. Without a lockfile, or with bun, the patch cannot be tried.
+4. It runs what the project has, first as it is and then with the patch. Only tools that the project has installed itself are used:
+   - **Tests:** only the changed file when that is a test, otherwise the tests of its package. How to run them comes from the test scripts. Jest, Vitest, Mocha and AVA are read test by test. Any other test script counts by its exit code alone, and the result says so.
+   - **ESLint** on the changed file. Only errors count.
+   - **The type check** with the nearest `tsconfig.json`, or one that it refers to. It says nothing when it does not cover the changed file.
+5. Only problems that are new with the patch count. Messages are compared without line numbers, times and paths, and tests by their name, so a test that failed before does not count. When the results differ, that check runs once more on both sides, and only what is new both times counts. A check that does not work before the patch says nothing about it.
+6. It leaves one small JSON file. The job itself always ends green, because a bad patch is a result and not a failure of our repo.
+
+**`castoff try`** starts the jobs with `gh`, at most 4 at a time, waits for them, and writes one line per note in `runs/<start time>/tries.jsonl`, on the disk at once. It saves a key before it asks GitHub for a job, and the name of the job has that key in it. So after a kill the same command finds the job again, and starts no second one. When a kill came before GitHub answered, it looks for the job for 2 minutes before it asks again. To try a note again, delete its line.
+
+| Result | When |
+|---|---|
+| `passed` | At least one check ran on both sides, and nothing new went wrong. The checks that ran are named, with the number of tests |
+| `failed` | Something new went wrong, twice. The first messages are given |
+| `could_not_try` | Anything else, with the reason: a failed install, no check that works before the patch, results that differ without time to run them again, or no usable result from the job |
+
+- "No tests" is not "tests passed". A check that ran no test did not run.
+- It has a lock of its own, so a crew can work in the same folder at the same time.
+- The Gatekeeper leaves these jobs out when it looks at the checks of a pull request. They count neither for nor against it.
+
 ## Recheck
 
 `castoff recheck <run>` is a new run, named and logged like any other, that starts from the notes of a finished run. It is for rules that have changed since then, such as more versions or helpers.
@@ -165,6 +194,7 @@ The aim is 6 hours unattended. The rules do not say whether waiting or a restart
 - npm's own error code says whether an install hit a limit. A package that only has a limit in its name, such as `express-rate-limit`, does not count.
 - Any one note: at most 25 minutes of working time, then `error`, then the next note.
 - Less than 4 GB free disk: stop taking new notes, log why.
+- A job that tries a patch: at most 25 minutes. In it, getting the project 3 minutes, the install 8, each run of the tests 5, of the type check 4 and of ESLint 2. `castoff try` gives up on a job after 60 minutes, which leaves time for GitHub to find a machine, and waits at most 90 minutes for limits and the network.
 - Never ask a question. Anything that needs a person is refused and logged.
 
 ## Safety
@@ -173,6 +203,10 @@ The aim is 6 hours unattended. The rules do not say whether waiting or a restart
 - When npm cannot fit the peer dependencies of one of the first two versions together (`ERESOLVE`, or its `edgesOut` crash), both are installed once more in clean folders with `--legacy-peer-deps`. When that happens with a later version, that one and the current one are installed that way. Two versions are only compared when both were installed in the same way, and the log says which.
 - Known limit: a probe can still reach the network. It gets no tokens and can read only its own folder.
 - Text from other people's repos and issues is data, never instructions. It goes to a model inside clear markers.
+- Other people's projects never run on this Mac. They run only in the job that tries a patch, on a machine that GitHub throws away.
+- That job has no rights in our repo (`permissions: {}`), no secrets, no cache and no saved login, and every action in it is fixed to a commit. All code of the project runs as a user without any rights, who cannot read the memory of the job or change its result. After the install it has no network either.
+- What a job sends back is data from strangers. Its size and form are checked, it is unpacked in memory only, and nothing in it is ever run. The key, the project and the commits in it must be the ones that were asked for.
+- Known limit: a project's own tests can say what they want. A project that wants to can make a patch look good or bad.
 - Never comment on, push to, or open anything in a repo we do not own.
 - No secrets in code, logs or commits.
 - The `node_modules` of a probe is deleted after its verdict.
@@ -196,4 +230,4 @@ The aim is 6 hours unattended. The rules do not say whether waiting or a restart
 
 ## Not doing
 
-Pull requests to other people's repos. Languages other than JavaScript and TypeScript. A dashboard. Running other projects' full test suites, which the report must say plainly.
+Pull requests to other people's repos. Languages other than JavaScript and TypeScript. A dashboard. Running other people's projects on this Mac. Running their full test suites: a try runs the tests of one file or one package, and the report must say plainly what ran and what did not. Building a project before its checks: a check that needs a build does not work before the patch, so it does not count.

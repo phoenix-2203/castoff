@@ -10,6 +10,7 @@ import { recheckRun } from './recheck.ts';
 import { saveReport } from './report.ts';
 import { reviewRun } from './review.ts';
 import { readRun } from './runs.ts';
+import { tryRun } from './try.ts';
 
 const USAGE = `Usage:
   castoff scout [--target <n>] find real notes until notes/queue.json has this many, 300 if not said
@@ -23,8 +24,9 @@ const USAGE = `Usage:
     --notes <file>             only the notes of that run whose id is in this file
     --work-hours, --stop-at and --retry-errors work as they do for castoff run
   castoff status               show each note of the last run and its verdict
-  castoff report <run>         write the morning report of a run again, from its night log and its reviews
+  castoff report <run>         write the morning report of a run again, from its night log, its reviews and its tries
   castoff review <run>         review the patches of a finished run, or go on with that after a kill
+  castoff try <run>            try the patches of a finished run in their projects, on GitHub, or go on with that after a kill
   castoff clock <run>          work out the strict clock of a run from its night log alone`;
 
 const root = process.cwd();
@@ -97,6 +99,11 @@ const COMMANDS: Record<string, Command> = {
     options: [],
     words: 1,
     run: (_values, [run]) => reviewRun({ root, run: run!, say }),
+  },
+  try: {
+    options: [],
+    words: 1,
+    run: (_values, [run]) => tryRun({ root, run: run!, say }),
   },
   clock: {
     options: [],
