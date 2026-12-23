@@ -1,0 +1,84 @@
+# Tries one patch of one project that is not ours, on a machine that is thrown away. Started only by `castoff try`, or by
+# hand. Its result is a file. The job itself is always green: a bad patch is a result, not a failure of this repo.
+name: Try a patch
+run-name: try ${{ inputs.key }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: 16 hex digits, to find this job again
+        required: true
+        type: string
+      repo:
+        description: The project, as owner/name
+        required: true
+        type: string
+      commit:
+        description: The commit of the project, 40 hex digits
+        required: true
+        type: string
+      note:
+        description: The id of the note, as in probes/
+        required: true
+        type: string
+      ours:
+        description: The commit of this repo that has the patch, 40 hex digits
+        required: true
+        type: string
+
+# The code of a stranger runs here, so the job may do nothing with this repo.
+permissions: {}
+
+jobs:
+  try-patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get our own code, without a login
+        continue-on-error: true
+        run: |
+          git init --quiet ours
+          git -C ours fetch --quiet --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          git -C ours checkout --quiet --detach FETCH_HEAD
+
+      - name: Set up our own Node
+        continue-on-error: true
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+          package-manager-cache: false
+
+      - name: Check the inputs, and get the project and the patch
+        id: prepare
+        continue-on-error: true
+        env:
+          TRY_KEY: ${{ inputs.key }}
+          TRY_REPO: ${{ inputs.repo }}
+          TRY_COMMIT: ${{ inputs.commit }}
+          TRY_NOTE: ${{ inputs.note }}
+          TRY_OURS: ${{ inputs.ours }}
+        run: node ours/src/try-job.ts prepare
+
+      - name: Set up the Node that the project asks for
+        continue-on-error: true
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.prepare.outputs.node || '24' }}
+          package-manager-cache: false
+
+      - name: Install the project, and run its checks without and with the patch
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          OUR_NODE: ${{ steps.prepare.outputs.our-node }}
+        run: '"${OUR_NODE}" ours/src/try-job.ts run'
+
+      - name: Leave the result
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: try-result
+          path: ${{ runner.temp }}/try/result.json
+          if-no-files-found: ignore
+          retention-days: 14

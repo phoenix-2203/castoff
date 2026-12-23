@@ -26,6 +26,15 @@ const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 const LINK = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)$/;
 
+export function isNoteId(text: string): boolean {
+  return ID.test(text);
+}
+
+/** `owner/name`, as GitHub allows it. */
+export function isRepoName(text: string): boolean {
+  return REPO.test(text) && !/\/\.{1,2}$/.test(text);
+}
+
 /** Reads the notes file, only when it really is inside the project folder. A link that leads out does not count. */
 export function readNotesFile(root: string, file: string): Note[] {
   const realRoot = realpathSync(root);
@@ -57,8 +66,8 @@ function parseNote(value: unknown, index: number): Note {
   const { rank } = fields;
   return {
     // The id and the path become file names, so neither may climb out of its folder.
-    id: field('id', (text) => ID.test(text)),
-    repo: field('repo', (text) => REPO.test(text)),
+    id: field('id', isNoteId),
+    repo: field('repo', isRepoName),
     path: field('path', (text) => text.split('/').every((part) => part !== '' && part !== '.' && part !== '..')),
     text: field('text', (text) => text.trim() !== ''),
     url: field('url', (text) => LINK.test(text)),
