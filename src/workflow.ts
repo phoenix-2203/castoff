@@ -84,6 +84,8 @@ export interface NoteResult extends Decision {
   tested?: Tested[];
   /** For `update_first`: the lowest newer version that was tested and does not have the bug. */
   updateTo?: string | null;
+  /** For `still_broken`: how many newer versions the limit left out. Absent when there are none. */
+  newerNotTested?: number;
 }
 
 export interface SecondTry {
@@ -166,6 +168,7 @@ interface Judged {
   /** What the first run on each of the two printed. */
   said: { old: string; current: string };
   updateTo: string | null;
+  newerNotTested: number;
   /** Every version that was tried. */
   tested: Tested[];
 }
@@ -235,7 +238,7 @@ export async function runNote(note: Note, context: CrewContext, saved: SavedProb
       else log.write({ ...about, event: 'version_tested', result: { version, install, exitCodes, said } });
     };
     const attempts = await testVersions(request, versions!, { parentDir: workDir, signal, done: [...done], onAttempt });
-    const { verdict, reason, ...judged } = decideVerdict(facts, attempts, versions!.current);
+    const { verdict, reason, ...judged } = decideVerdict(facts, attempts, versions!.current, versions!.above);
     const saidOn = (version: string) => attempts.find((one) => one.version === version && one.install === judged.install)?.said ?? '';
     const output: Judged = {
       decision: { verdict, reason },
@@ -546,7 +549,8 @@ function collectResult(done: Partial<Outputs>): NoteResult {
   const decision = done.versions?.decision ?? judged!.decision;
   const { patch = null, remarks = null } = done.remover ?? {};
   const tried = judged === undefined ? {} : { tested: judged.tested, updateTo: judged.updateTo };
-  return { ...decision, patch, remarks, gate: gateOutcome(done), secondTry: secondTryOf(done), ...tried };
+  const leftOut = judged !== undefined && judged.newerNotTested > 0 ? { newerNotTested: judged.newerNotTested } : {};
+  return { ...decision, patch, remarks, gate: gateOutcome(done), secondTry: secondTryOf(done), ...tried, ...leftOut };
 }
 
 function secondTryOf({ judge, second_try: repair, judge_again: again }: Partial<Outputs>): SecondTry | null {

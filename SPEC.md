@@ -41,7 +41,9 @@ An issue is often closed long after its fix came out, so the version of that day
 
 - **Below the current version, until one shows the bug:** the highest stable release below it on the day the issue was opened, then the first stable release of the major the project uses, then the last stable release of the major before it.
 - **Above the current version, only when the current one shows the bug:** the highest stable release of the same major, then of each later major, from low to high, until one does not show it. The report names the lowest one we tested without the bug, as "the first one we tested without the bug". It never says that the fix came with that one.
-- With a current version that shows the bug, the ones above it run first, because only they can still change the verdict.
+- **More above than the limit allows:** then the newest one on that list runs first, so that a project many majors behind still gets to it. When it gives no clear answer (exit 2 three times, runs that disagree, or a failed install), the next lower one runs, until one shows the bug or does not show it. After that, what is left of the limit goes to the others, from low to high as above. So the version that the report names is still the lowest one we tested without the bug, but there can be untested ones below it. When all of them fit in the limit, or the first two versions already gave a newer one without the bug, the order is only from low to high.
+- When the limit left versions out, a `still_broken` says how many newer ones on that list were not tested, in its reason and in the report.
+- With a current version that shows the bug, the ones above it run before the ones below it, because only they can still change the verdict.
 - A version that was run already is skipped. At most 6 more for one note. Three runs each.
 - An install that fails is logged, and the next version is tried. Only when the current version cannot be installed is there no answer, and the note is an `error`.
 - Versions are chosen first. A repair is considered only after all of them.

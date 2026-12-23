@@ -57,6 +57,8 @@ export interface Judgement extends Decision {
   install: InstallWay;
   /** The lowest newer version that was tested and does not have the bug. Only for `update_first`. */
   updateTo: string | null;
+  /** How many newer versions were left out because of the limit. Only for `still_broken`, else 0. */
+  newerNotTested: number;
 }
 
 export const RUNS_PER_VERSION = 3;
@@ -80,12 +82,17 @@ interface Pair {
   current: Answer;
 }
 
-/** The verdict from every version that was tested. Which one is older or newer goes by its number, never by its date. */
-export function decideVerdict(facts: IssueFacts, tested: readonly Tested[], current: string): Judgement {
+/**
+ * The verdict from every version that was tested. Which one is older or newer goes by its number, never by its date.
+ * `above` has the newer versions that could be tried. With `still_broken`, only the limit can have left any of them out.
+ */
+export function decideVerdict(facts: IssueFacts, tested: readonly Tested[], current: string, above: readonly string[] = []): Judgement {
   const alone = tested.find(({ version, exitCodes }) => version === current && exitCodes !== null);
   const codes = alone?.exitCodes ?? [];
   const { why, pair, verdict, updateTo = null } = conclude(tested, current, codes);
-  const reason = [...(why === undefined ? [] : [why]), describeTested(tested, current)].join(': ');
+  const newerNotTested = verdict === 'still_broken' ? above.filter((version) => !tested.some((one) => one.version === version)).length : 0;
+  const leftOut = newerNotTested === 0 ? '' : `; ${describeNotTested(newerNotTested)}`;
+  const reason = [...(why === undefined ? [] : [why]), describeTested(tested, current) + leftOut].join(': ');
   const decision = decideFromFacts(facts) ?? (alone === undefined ? { verdict: 'error', reason: 'the probe was not run' } : { verdict, reason });
   return {
     ...decision,
@@ -93,7 +100,12 @@ export function decideVerdict(facts: IssueFacts, tested: readonly Tested[], curr
     exitCodes: pair?.exitCodes ?? { old: codes, current: codes },
     install: pair?.install ?? alone?.install ?? 'normal',
     updateTo,
+    newerNotTested,
   };
+}
+
+export function describeNotTested(newer: number): string {
+  return `${newer} newer ${newer === 1 ? 'version was' : 'versions were'} not tested, because of the limit`;
 }
 
 interface Conclusion {

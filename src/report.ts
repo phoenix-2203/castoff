@@ -13,7 +13,7 @@ import type { Story } from './stories.ts';
 import { applyTries, TryLog } from './try-log.ts';
 import type { Try } from './try-log.ts';
 import { describeRan, ranTests, TRY_RESULTS } from './try-report.ts';
-import { describeExitCodes, readAnswer } from './verdict.ts';
+import { describeExitCodes, describeNotTested, readAnswer } from './verdict.ts';
 import type { Verdict } from './verdict.ts';
 import type { NoteResult } from './workflow.ts';
 
@@ -309,7 +309,8 @@ function describeTried({ result, versions: looked }: Story): string {
   const helpers = Object.entries(looked?.extraPackages ?? {}).filter(([name]) => looked!.currentFrom[name] === HELPER);
   const beside = helpers.map(([name, version]) => `, each together with ${code(`${name} ${version}`)} (${HELPER})`).join('');
   const versions = tested.map(({ version, exitCodes }) => `${code(version)} ${exitCodes === null ? 'could not be installed' : ANSWERS[readAnswer(exitCodes)]}`);
-  return `. Versions tried: ${versions.join(', ')}${beside}`;
+  const notTested = result?.newerNotTested ? `. ${describeNotTested(result.newerNotTested)}` : '';
+  return `. Versions tried: ${versions.join(', ')}${beside}${notTested}`;
 }
 
 function describeExtras({ versions }: Story): string[] {

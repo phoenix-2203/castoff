@@ -133,6 +133,27 @@ test('kill -9 between the repair of a probe and the second judging: the repair i
   assert.equal(world.effects().filter((line) => line === 'start second-try').length, 1);
 });
 
+test('kill -9 between two newer versions, after the newest one went first: no version runs twice', async () => {
+  const newer = [3, 4, 5, 6, 7, 8, 9, 10].map((major) => `${major}.0.0`);
+  const published = { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z', ...Object.fromEntries(newer.map((version) => [version, '2026-04-01T00:00:00Z'])) };
+  world = createFakeWorld(join(temp, 'world'), { published, broken: ['1.0.0', '2.0.0', ...newer.slice(0, -1)] });
+  writeFileSync(join(root, 'one.json'), JSON.stringify([world.note('first')]));
+  writeFileSync(world.holdFile('install-4.0.0'), '');
+  const { child, finished } = start('run', '--notes', 'one.json');
+  await until('the third newer version', finished, () => world.effects().includes('start install-4.0.0'));
+  killGroup(child);
+  await finished;
+
+  rmSync(world.holdFile('install-4.0.0'));
+  const { code, output } = await castoff('run', '--notes', 'one.json');
+  assert.equal(code, 0, output);
+  assert.match(output, /first: continuing\nfirst: update_first /);
+  const order = ['1.0.0', '2.0.0', '10.0.0', '3.0.0', '4.0.0', '5.0.0', '6.0.0', '7.0.0'];
+  assert.deepEqual(done(), ['issue', 'reader', 'versions', 'prover', ...order.map((version) => `install-${version}`)]);
+  assert.deepEqual(events().filter(({ event }) => event === 'version_tested').map(({ result }) => result.version), order);
+  assert.match(readFileSync(join(root, 'runs', logs()[0]!, 'morning.md'), 'utf8'), /The first one we tested without the bug is `buggy 10\.0\.0`/);
+});
+
 describe('kill -9 after GitHub did it, before the crew could save that', () => {
   for (const step of ['branch', 'pull', 'merge']) {
     test(`${step} is found done and not repeated`, async () => {

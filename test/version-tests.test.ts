@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { decideVerdict } from '../src/verdict.ts';
+import type { IssueFacts } from '../src/verdict.ts';
 import { testVersions } from '../src/version-tests.ts';
 import type { Attempt, TestOptions } from '../src/version-tests.ts';
 import type { VersionPlan } from '../src/versions.ts';
@@ -21,6 +23,7 @@ afterEach(() => {
 
 const [BUG, CLEAN, UNSURE] = ['1', '0', '2'];
 const PROBE = `import code from 'buggy';\nprocess.exit(code);`;
+const FIXED: IssueFacts = { link: 'workaround', kind: 'issue', state: 'closed', stateReason: 'completed', merged: false, cannotTest: null };
 
 /**
  * Runs a plan where every version exits with the code that is given for it. A text instead of a code is how npm fails.
@@ -89,6 +92,68 @@ describe('which versions run', () => {
     const answers = Object.fromEntries([...above, '2.0.0'].map((version) => [version, BUG!]));
     const all = await installs({ ...answers, '1.9.0': CLEAN!, '1.5.0': CLEAN!, '1.0.0': CLEAN! }, plan);
     assert.deepEqual(all, ['1.9.0', '2.0.0', ...above, '1.5.0']);
+  });
+
+  describe('with more newer versions than the limit', () => {
+    const above = ['3.9.0', '4.9.0', '5.9.0', '6.9.0', '7.9.0', '8.9.0', '9.9.0', '10.9.0'];
+    const plan = { old: '1.0.0', current: '2.0.0', above };
+    /** All have the bug, except the ones that are given. */
+    const answers = (others: Record<string, string>) => ({ ...Object.fromEntries(['1.0.0', '2.0.0', ...above].map((version) => [version, BUG!])), ...others });
+    const judge = async (others: Record<string, string>, options: TestOptions = {}) => {
+      const { installs: all, attempts } = await run(answers(others), plan, options);
+      const { verdict, updateTo, newerNotTested, reason } = decideVerdict(FIXED, attempts as Attempt[], plan.current, above);
+      return { more: all.slice(2), verdict, updateTo, newerNotTested, reason };
+    };
+
+    test('the newest one goes first, and is found when only that one is clean', async () => {
+      const { more, verdict, updateTo, newerNotTested } = await judge({ '10.9.0': CLEAN! });
+      assert.deepEqual(more, ['10.9.0', '3.9.0', '4.9.0', '5.9.0', '6.9.0', '7.9.0']);
+      assert.deepEqual([verdict, updateTo, newerNotTested], ['update_first', '10.9.0', 0]);
+    });
+
+    test('a lower clean one ends the search, and is the one to update to', async () => {
+      const { more, updateTo } = await judge({ '4.9.0': CLEAN!, '5.9.0': CLEAN!, '10.9.0': CLEAN! });
+      assert.deepEqual([more, updateTo], [['10.9.0', '3.9.0', '4.9.0'], '4.9.0']);
+    });
+
+    test('when the newest one could not tell, or cannot be installed, the next lower one runs', async () => {
+      for (const unclear of [UNSURE!, 'npm error code ETARGET']) {
+        const { more, verdict, updateTo } = await judge({ '10.9.0': unclear, '9.9.0': CLEAN! });
+        assert.deepEqual(more, ['10.9.0', '9.9.0', '3.9.0', '4.9.0', '5.9.0', '6.9.0']);
+        assert.deepEqual([verdict, updateTo], ['update_first', '9.9.0']);
+      }
+    });
+
+    test('when none of them can tell, it still ends at the limit', async () => {
+      const { more, newerNotTested } = await judge(Object.fromEntries(above.map((version) => [version, UNSURE!])));
+      assert.deepEqual([more, newerNotTested], [above.toReversed().slice(0, 6), 2]);
+    });
+
+    test('when the newest one has the bug, the others go from low to high, and the reason counts the ones left out', async () => {
+      const { more, verdict, newerNotTested, reason } = await judge({});
+      assert.deepEqual(more, ['10.9.0', '3.9.0', '4.9.0', '5.9.0', '6.9.0', '7.9.0']);
+      assert.deepEqual([verdict, newerNotTested], ['still_broken', 2]);
+      assert.match(reason, /10\.9\.0 exited 1, 1, 1; 2 newer versions were not tested, because of the limit$/);
+    });
+
+    test('after a stop between two versions it goes on in the same order, within the same limit', async () => {
+      const done: Attempt[] = [];
+      const onAttempt = async (attempt: Attempt) => void done.push(attempt);
+      const stopped = await run(answers({ '10.9.0': CLEAN!, '4.9.0': 'npm error code ENOTFOUND' }), plan, { onAttempt });
+      assert.ok(stopped.attempts instanceof WaitError);
+      const again = await run(answers({ '10.9.0': CLEAN! }), plan, { done: [...done], onAttempt });
+      assert.deepEqual(again.installs, ['4.9.0', '5.9.0', '6.9.0', '7.9.0']);
+    });
+
+    test('when all of them fit in the limit, the order is from low to high', async () => {
+      const six = above.slice(-6);
+      assert.deepEqual(await installs(answers({ '10.9.0': CLEAN! }), { ...plan, above: six }), ['1.0.0', '2.0.0', ...six]);
+    });
+
+    test('when a newer one without the bug is known already, the order is from low to high', async () => {
+      const known = { ...plan, old: '11.0.0' };
+      assert.deepEqual(await installs(answers({ '11.0.0': CLEAN! }), known), ['11.0.0', '2.0.0', ...above.slice(0, 6)]);
+    });
   });
 
   test('the same version is not run twice when it is both the old and the current one', async () => {

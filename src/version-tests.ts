@@ -71,10 +71,28 @@ class VersionTests {
 
   /** Only when the current version has the bug. From low to high, until one does not have it. */
   async runNewer(): Promise<void> {
-    if (this.#answerOf(this.#plan.current) !== 'bug') return;
-    for (const version of this.#plan.above) {
+    const { old, current, above } = this.#plan;
+    if (this.#answerOf(current) !== 'bug') return;
+    const isCleanKnown = compareVersions(old, current) > 0 && this.#answerOf(old) === 'clean';
+    const tried = above.length > MAX_MORE_VERSIONS && !isCleanKnown ? await this.#runFromNewest() : new Set<string>();
+    for (const version of above.filter((one) => !tried.has(one))) {
       if (this.#hasCleanBetween(version) || !(await this.#runOneMore(version))) return;
     }
+  }
+
+  /**
+   * The limit would end the search before it gets to the newest version, so that one goes first. From high to low, until
+   * one has the bug or does not have it. Returns the ones it ran.
+   */
+  async #runFromNewest(): Promise<Set<string>> {
+    const tried = new Set<string>();
+    for (const version of this.#plan.above.toReversed()) {
+      if (!(await this.#runOneMore(version))) break;
+      tried.add(version);
+      const answer = this.#answerOf(version);
+      if (answer === 'bug' || answer === 'clean') break;
+    }
+    return tried;
   }
 
   /** Until one has the bug. */

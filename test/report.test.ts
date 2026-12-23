@@ -136,6 +136,12 @@ describe('each part', () => {
     assert.match(proven, /Still needed\n\n- .*`31\.3\.0` could not be installed, `32\.0\.0` could not tell\n/);
   });
 
+  test('still needed says how many newer versions the limit left out', () => {
+    const tested = [ran('30.1.3', 1), ran('31.0.1', 1), ran('40.0.0', 1)];
+    const proven = section(writeReport('x', logOf(noteLines('broken', 'still_broken', { tested, updateTo: null, newerNotTested: 3 }))), 'What is proven');
+    assert.match(proven, /`40\.0\.0` has the bug\. 3 newer versions were not tested, because of the limit\n/);
+  });
+
   test('the version that showed the bug is named, also when it was not the first one tried', () => {
     const judged = { said: { old: 'a', current: 'b' }, versions: { old: '29.0.0', current: '31.0.1' } };
     const [start, ...rest] = noteLines('good', 'healed', healed);

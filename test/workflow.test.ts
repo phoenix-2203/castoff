@@ -162,6 +162,16 @@ describe('more versions, when the first two do not give healed', () => {
     assert.deepEqual(result.tested!.map(({ version }) => version), ['1.0.0', '2.0.0', '3.0.0']);
   });
 
+  test('newer versions that the limit left out are counted in the result', async () => {
+    const newer = [3, 4, 5, 6, 7, 8, 9].map((major) => `${major}.0.0`);
+    const published = { '1.0.0': day('01-01'), '2.0.0': day('03-01'), ...Object.fromEntries(newer.map((version) => [version, day('04-01')])) };
+    const result = await runIn({ published, broken: Object.keys(published) });
+    assert.deepEqual([result.verdict, result.newerNotTested], ['still_broken', 1]);
+    assert.match(result.reason, /; 1 newer version was not tested, because of the limit$/);
+    assert.ok(!result.tested!.some(({ version }) => version === '8.0.0'));
+    assert.deepEqual(await savedResult(context.store, 'n'), result);
+  });
+
   test('an install that fails in the middle is logged, and the next version is tried', async () => {
     const published = { '1.0.0': day('01-01'), '2.0.0': day('01-02'), '2.1.0': day('01-05'), '2.2.0': day('01-15'), '2.3.0': day('03-01') };
     const result = await runIn({ published, wanted: '2.3.0', notInstallable: ['2.1.0'], broken: ['1.0.0'] });
