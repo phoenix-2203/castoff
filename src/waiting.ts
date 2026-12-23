@@ -79,3 +79,30 @@ export class NoteClock {
     this.#leftMs = Math.max(0, this.#leftMs - (Date.now() - this.#startedAt));
   }
 }
+
+/** The working and the waiting time of one note. Exactly one of the two runs, from the start until `stop`. */
+export class NoteClocks {
+  readonly #working: NoteClock;
+  readonly #waiting: NoteClock;
+  /** Aborts when either time is used up, or with the signal from outside. */
+  readonly signal: AbortSignal;
+
+  constructor({ workMs, waitMs, signal }: { workMs: number; waitMs: number; signal?: AbortSignal | undefined }) {
+    this.#working = new NoteClock(workMs);
+    this.#waiting = new NoteClock(waitMs, 'waiting');
+    this.signal = AbortSignal.any([this.#working.signal, this.#waiting.signal, ...(signal === undefined ? [] : [signal])]);
+    this.#working.start();
+  }
+
+  /** Changes over when the note starts to wait, and when it goes on. */
+  waits(waits: boolean): void {
+    const [running, next] = waits ? [this.#working, this.#waiting] : [this.#waiting, this.#working];
+    running.stop();
+    next.start();
+  }
+
+  stop(): void {
+    this.#working.stop();
+    this.#waiting.stop();
+  }
+}

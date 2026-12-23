@@ -39,7 +39,7 @@ import { decideFromFacts, decideVerdict } from './verdict.ts';
 import type { Decision, IssueFacts, ProbeExitCodes } from './verdict.ts';
 import { pickVersions } from './versions.ts';
 import type { VersionPick } from './versions.ts';
-import { NoteClock, WaitError } from './waiting.ts';
+import { NoteClocks, WaitError } from './waiting.ts';
 import { errorText, work } from './work.ts';
 
 export interface CrewContext {
@@ -148,17 +148,13 @@ const REMOVER_MS = 10 * 60_000;
 /** Runs one note's workflow, or continues it from the last saved step. */
 export async function runNote(note: Note, context: CrewContext): Promise<NoteResult> {
   const { root, workDir, store, log } = context;
-  const workClock = new NoteClock(context.noteMs);
-  const waitClock = new NoteClock(context.noteWaitMs, 'waiting');
-  const signal = AbortSignal.any([workClock.signal, waitClock.signal, ...(context.signal === undefined ? [] : [context.signal])]);
-  workClock.start();
+  const clocks = new NoteClocks({ workMs: context.noteMs, waitMs: context.noteWaitMs, signal: context.signal });
+  const { signal } = clocks;
   const probeFile = join(context.runDir, 'probes', note.id, 'probe.mjs');
   const patchFile = join(context.runDir, 'probes', note.id, 'removal.patch');
 
   const onWait = (waits: boolean) => {
-    const [running, next] = waits ? [workClock, waitClock] : [waitClock, workClock];
-    running.stop();
-    next.start();
+    clocks.waits(waits);
     context.onWait?.(waits);
   };
   /** Does one step of this note. */
@@ -353,8 +349,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   } catch (error) {
     return failure(errorText(error));
   } finally {
-    workClock.stop();
-    waitClock.stop();
+    clocks.stop();
   }
 }
 
