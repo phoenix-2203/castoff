@@ -97,7 +97,9 @@ function makeWorld(plans: Record<string, Plan>, { notOnMain = [] as string[], st
       }
       const id = parseInt(inputs.key.slice(0, 8), 16);
       fs.appendFileSync(dir + '/effects.log', 'job ' + ref + ' ' + inputs.note + '\\n');
-      fs.writeFileSync(dir + '/jobs/' + inputs.key, JSON.stringify({ id, inputs }));
+      // Whole or not at all, because other calls read these files at the same time.
+      fs.writeFileSync(dir + '/new-' + inputs.key, JSON.stringify({ id, inputs }));
+      fs.renameSync(dir + '/new-' + inputs.key, dir + '/jobs/' + inputs.key);
       const running = jobs().filter((job) => !fs.existsSync(dir + '/read-' + job.id)).length;
       fs.appendFileSync(dir + '/running.log', running + '\\n');
       while (fs.existsSync(dir + '/hold-answer')) await new Promise((r) => setTimeout(r, 20));
