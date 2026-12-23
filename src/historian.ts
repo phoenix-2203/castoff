@@ -157,7 +157,7 @@ async function readLockfiles(repo: string, commit: string, manifestDir: string, 
 }
 
 /** The folder, then each one above it, up to the root of the project. */
-function foldersUpFrom(dir: string): string[] {
+export function foldersUpFrom(dir: string): string[] {
   return dir === '.' ? ['.'] : [dir, ...foldersUpFrom(dirname(dir))];
 }
 
@@ -178,7 +178,7 @@ export async function readPublishDates(packageName: string, signal?: AbortSignal
 }
 
 /** Every published version that a range allows, worked out by npm itself. */
-async function readVersionsInRange(packageName: string, range: string, signal: AbortSignal | undefined): Promise<string[]> {
+export async function readVersionsInRange(packageName: string, range: string, signal?: AbortSignal): Promise<string[]> {
   assertPackageName(packageName);
   // For "any version" npm names only the latest, unless it is asked as a real range.
   const spec = `${packageName}@${/^[\s*xX]*$/.test(range) ? '>=0.0.0' : range}`;
