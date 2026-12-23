@@ -1,0 +1,14 @@
+diff --git a/packages/xmlrpc/examples/client.ts b/packages/xmlrpc/examples/client.ts
+index ccbb4b9..e5fc5bd 100644
+--- a/packages/xmlrpc/examples/client.ts
++++ b/packages/xmlrpc/examples/client.ts
+@@ -5,8 +5,7 @@ async function main() {
+   const b = parseInt(process.argv[3] ?? "2");
+   const client = new XmlRpcClient(`http://localhost:8000`);
+   const res = await client.methodCall("sum", [a, b]);
+-  // workaround for https://github.com/typescript-eslint/typescript-eslint/issues/10632
+-  console.log(`sum(${a}, ${b}) -> ${String(res as string)}`);
++  console.log(`sum(${a}, ${b}) -> ${String(res)}`);
+ }
+ 
+ void main();
