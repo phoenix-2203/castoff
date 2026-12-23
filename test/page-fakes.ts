@@ -33,10 +33,13 @@ export function writeRun(root: string, name: string, notes: readonly PageRunNote
   const lines: string[] = [];
   const add = (line: object) => {
     const time = new Date(start + minute * 60_000).toISOString();
-    lines.push(JSON.stringify({ time, noteId: null, role: null, result: null, ...line }));
+    const empty = { time, noteId: null, role: null, result: null };
+    lines.push(JSON.stringify({ ...empty, event: 'heartbeat' }), JSON.stringify({ ...empty, ...line }));
     minute += 5;
   };
   add({ event: 'start', result: {} });
+  // The log of a real run begins with its start.
+  lines.shift();
   for (const { id, verdict, repo = 'o/project', path = `src/${id}.ts`, url = 'https://github.com/dep/buggy/issues/7', result } of notes) {
     const versions = { packageName: 'buggy', versions: { old: '1.0.0', current: '2.0.0' }, extraPackages: {}, currentFrom: { buggy: 'package.json' } };
     add({ noteId: id, event: 'note_start', result: { repo, path, url } });

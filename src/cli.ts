@@ -5,6 +5,7 @@ import { describeClock, readClock } from './clock.ts';
 import { crewStatus, runCrew } from './crew.ts';
 import { nextLocalTime } from './night.ts';
 import { readNotesFile } from './notes.ts';
+import { PAGE_FILE, savePage } from './page.ts';
 import { fillQueue } from './queue.ts';
 import { recheckRun } from './recheck.ts';
 import { saveReport } from './report.ts';
@@ -25,6 +26,8 @@ const USAGE = `Usage:
     --work-hours, --stop-at and --retry-errors work as they do for castoff run
   castoff status               show each note of the last run and its verdict
   castoff report <run>         write the morning report of a run again, from its night log, its reviews and its tries
+  castoff page <run> [<later run> ...]
+                               write the morning page about finished runs, docs/index.html. The last run named has the say
   castoff review <run>         review the patches of a finished run, or go on with that after a kill
   castoff try <run>            try the patches of a finished run in their projects, on GitHub, or go on with that after a kill
   castoff clock <run>          work out the strict clock of a run from its night log alone`;
@@ -45,6 +48,8 @@ interface Command {
   options: readonly (keyof Values)[];
   /** How many words follow the command. */
   words: number;
+  /** More words than that may follow. */
+  more?: boolean;
   run(values: Values, words: readonly string[]): Promise<void> | void;
 }
 
@@ -95,6 +100,15 @@ const COMMANDS: Record<string, Command> = {
       say(`${relative(root, file)}\n${firstLine}`);
     },
   },
+  page: {
+    options: [],
+    words: 1,
+    more: true,
+    run: (_values, runs) => {
+      const numbers = savePage(root, runs);
+      for (const line of [PAGE_FILE, ...numbers]) say(line);
+    },
+  },
   review: {
     options: [],
     words: 1,
@@ -139,7 +153,8 @@ try {
   const [name = '', ...words] = positionals;
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name]! : null;
   const isKnown = (option: string) => command?.options.includes(option as keyof Values) === true;
-  if (command === null || words.length !== command.words || !Object.keys(values).every(isKnown)) throw new Error(USAGE);
+  const isCount = (number: number) => words.length === number || (command?.more === true && words.length > number);
+  if (command === null || !isCount(command.words) || !Object.keys(values).every(isKnown)) throw new Error(USAGE);
   await command.run(values, words);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

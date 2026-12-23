@@ -113,6 +113,18 @@ Anyone can clone this repo and run the crew with a `gh` login of their own. That
 
 `runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result, the reasons and what is worth checking under each `Can come off`. When it has tries, the report also gives a count of each result, and under each patch the result, what ran, and what did not run and why. The sentence that the project's own tests were not run stays only where that is still true.
 
+## Morning page
+
+`castoff page <run> [<later run> ...]` writes `docs/index.html`, the same news as a web page for a person with little time, and prints the numbers on it. It reads only `night.jsonl`, `review.jsonl` and `tries.jsonl` of those runs: no network, no `.castoff/`, no model. It is a report and not a dashboard: one file, and nothing in it is live.
+
+- The first run is the night. For a note that is in more than one run, the last run named that has an answer for it has the say. A run that is unknown or not finished is an error. The same input gives the same bytes.
+- The greeting and the strip of bars are about the night alone. The numbers count every note once, by the answer it has now, with the number after the night beside each. `not_reproduced`, `could_not_tell`, `flaky` and `error` are together under "not proven".
+- "Look at these first" has the healed notes that `castoff report` calls `ready_to_propose`, by the same code. All other healed notes are under "don't use this patch yet", with one reason: there is no patch, a check failed, or what the Reviewer said.
+- What went wrong is told as plainly as what went well.
+- A link to a file of ours is only there when that file is in the folder. The probe of a merged note is in `probes/`, any other in the `probes.tar.gz` of its run. A link to `AUDIT.md`, the mistakes found by checking answers by hand, is there when that file is.
+- All text from the logs is escaped, and only `https` links are made. The page gets nothing from outside, and its Content-Security-Policy allows its own style by hash only.
+- It is complete without JavaScript.
+
 ## Reviews of the patches
 
 A probe proves something about a package. It says nothing about the patch: the Remover sees one file, so it cannot know who else uses what it takes out, or which versions the project still supports. `castoff review <run>` looks at every `healed` note of a finished run that has a patch. A review never changes a verdict.

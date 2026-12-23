@@ -1,0 +1,73 @@
+
+* { box-sizing: border-box; }
+html { color: #23180f; background: #fffaf3; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: linear-gradient(#ffd9a8, #fff4e4 34rem, #fffaf3 60rem); font: 1.0625rem/1.55 system-ui, sans-serif; }
+header, main, footer { max-width: 74rem; margin: 0 auto; padding: 0 1.25rem; }
+header { padding-top: 4rem; }
+footer { padding-top: 2rem; padding-bottom: 5rem; }
+h1, h2, h3 { font-family: ui-serif, Palatino, "Palatino Linotype", serif; font-weight: 600; line-height: 1.15; }
+h1 { margin: 0.25rem 0 1.25rem; font-size: clamp(2.75rem, 9vw, 5rem); }
+h2 { margin: 0 0 0.75rem; font-size: clamp(1.6rem, 4.5vw, 2.25rem); }
+h3 { margin: 2rem 0 0.5rem; font-size: 1.25rem; overflow-wrap: anywhere; }
+p { max-width: 42rem; margin: 0 0 1rem; }
+section { margin-top: 4.5rem; }
+a { color: #16213a; text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid #16213a; outline-offset: 3px; border-radius: 2px; }
+ul { margin: 0; padding: 0; list-style: none; }
+.day { margin: 0; color: #5a4633; }
+.lead { font-size: clamp(1.2rem, 3.2vw, 1.5rem); line-height: 1.45; }
+.path { display: block; color: #5a4633; font-size: 0.9375rem; font-weight: 400; overflow-wrap: anywhere; }
+.count { color: #5a4633; font-weight: 400; }
+.links { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.links a { display: inline-block; padding: 0.15rem 0; }
+
+.night { margin-top: 3rem; padding: 2rem 1.5rem; border-radius: 1rem; color: #f7ecdd; background: #16213a; }
+.strip { display: block; margin: 1.75rem 0 1.25rem; }
+.strip text { fill: #f7ecdd; font-size: 0.875rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.swatch { margin-right: 0.5rem; vertical-align: -0.25rem; }
+rect.healed { fill: #6fdca4; }
+rect.update { fill: #ffd166; }
+rect.broken { fill: #ff8f82; }
+rect.unproven { fill: #b9a5e8; }
+rect.untestable { fill: #8fb4dc; }
+rect.other { fill: #d8cbb8; }
+rect.open { fill: #a8b0a0; }
+rect.none { fill: #ffffff; }
+
+.numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.25rem 1.5rem; margin: 1.75rem 0 2rem; }
+.numbers a { display: block; text-decoration: none; }
+.numbers a:hover { text-decoration: underline; }
+.numbers strong { display: block; font: 300 clamp(3rem, 9vw, 4.75rem)/1 system-ui, sans-serif; }
+.numbers span { color: #5a4633; font-size: 0.9375rem; }
+.numbers .healed strong { color: #176b43; }
+.numbers .broken strong { color: #b3261e; }
+
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 1.75rem; }
+article { padding: 1.5rem; border: 1px solid #ecd5b6; border-left: 5px solid #176b43; border-radius: 0.5rem; background: #ffffff; }
+article h3 { margin-top: 0; }
+article p { margin-bottom: 0.75rem; overflow-wrap: anywhere; }
+.plain > li { margin-bottom: 1rem; overflow-wrap: anywhere; }
+.plain p { margin: 0; }
+
+table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; table-layout: fixed; }
+caption { padding-bottom: 0.5rem; color: #5a4633; font-size: 0.9375rem; text-align: left; }
+th, td { padding: 0.9rem 1rem 0.9rem 0; border-top: 1px solid #ecd5b6; font-size: 1rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { font-weight: 600; }
+thead th { border-top: 0; color: #5a4633; font-size: 0.9375rem; }
+.small { width: 15%; }
+.medium { width: 24%; }
+
+@media (max-width: 48rem) {
+  header { padding-top: 2.5rem; }
+  section { margin-top: 3.5rem; }
+  .night { margin-right: -0.5rem; margin-left: -0.5rem; padding: 1.5rem 1rem; }
+  .numbers { grid-template-columns: repeat(2, 1fr); }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  table, caption, tbody { display: block; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tr:not([hidden]) { display: block; padding: 1rem 0; border-top: 1px solid #ecd5b6; }
+  tbody th, td { display: block; padding: 0 0 0.5rem; border: 0; }
+  td::before { content: attr(data-label); display: block; color: #5a4633; font-size: 0.875rem; }
+}
