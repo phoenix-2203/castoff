@@ -23,7 +23,8 @@ interface Numbers {
   key: GroupKey;
   label: string;
   now: number;
-  then: number;
+  /** After the night. */
+  before: number;
 }
 
 type Grouped = readonly { group: GroupKey }[];
@@ -31,8 +32,8 @@ type Grouped = readonly { group: GroupKey }[];
 /** The last two groups are rare, and only there when a note is in them. */
 function countGroups({ notes, night }: { notes: Grouped; night: Grouped }): Numbers[] {
   const inGroup = (all: Grouped, key: GroupKey) => all.filter(({ group }) => group === key).length;
-  return GROUPS.map(({ key, label }) => ({ key, label, now: inGroup(notes, key), then: inGroup(night, key) })).filter(
-    ({ key, now, then }) => (key !== 'open' && key !== 'none') || now + then > 0,
+  return GROUPS.map(({ key, label }) => ({ key, label, now: inGroup(notes, key), before: inGroup(night, key) })).filter(
+    ({ key, now, before }) => (key !== 'open' && key !== 'none') || now + before > 0,
   );
 }
 
@@ -42,8 +43,8 @@ function countProjects(night: readonly NightNote[]): number {
 
 /** Notes of the night whose answer is another one now, also within `not proven`. */
 function countChanged({ night, notes }: PageData): number {
-  const then = new Map(night.map(({ story }) => [story.id, story.result?.verdict]));
-  return notes.filter(({ story }) => then.has(story.id) && then.get(story.id) !== story.result?.verdict).length;
+  const before = new Map(night.map(({ story }) => [story.id, story.result?.verdict]));
+  return notes.filter(({ story }) => before.has(story.id) && before.get(story.id) !== story.result?.verdict).length;
 }
 
 function describeNumbers(data: PageData): string[] {
@@ -53,7 +54,7 @@ function describeNumbers(data: PageData): string[] {
   return [
     `the night: ${showDay(clock.to)}, ${showClock(clock.from)} to ${showClock(clock.to)} in Lagos, ${showDuration(clock.to - clock.from)}`,
     `notes of the night: ${night.length}, in ${count(countProjects(night), 'project', 'projects')}`,
-    ...countGroups(data).map(({ label, now, then }) => `${label}: ${now} (${then} after the night)`),
+    ...countGroups(data).map(({ label, now, before }) => `${label}: ${now} (${before} after the night)`),
     `all notes: ${notes.length}`,
     `answers that later runs changed: ${countChanged(data)}`,
     `look at these first: ${ready}`,
@@ -127,10 +128,10 @@ function writeNight({ night, clock }: PageData): Html {
     const place = html`x="${(i * width).toFixed(3)}%" y="${100 - HEIGHTS[group]}" width="${(width * 0.8).toFixed(3)}%" height="${HEIGHTS[group]}"`;
     return html`<rect class="${group}" ${place}><title>${showClock(startedAt)}, ${story.repo}: ${labelOf(group)}</title></rect>\n`;
   });
-  const seen = countGroups({ night, notes: night }).filter(({ then }) => then > 0);
+  const seen = countGroups({ night, notes: night }).filter(({ before }) => before > 0);
   const legend = seen.map(
-    ({ key, label, then }) =>
-      html`<li><svg class="swatch" width="10" height="20" aria-hidden="true"><rect class="${key}" y="${20 - HEIGHTS[key] / 5}" width="10" height="${HEIGHTS[key] / 5}"></rect></svg>${label}: ${then}</li>\n`,
+    ({ key, label, before }) =>
+      html`<li><svg class="swatch" width="10" height="20" aria-hidden="true"><rect class="${key}" y="${20 - HEIGHTS[key] / 5}" width="10" height="${HEIGHTS[key] / 5}"></rect></svg>${label}: ${before}</li>\n`,
   );
   return html`<section class="night" aria-labelledby="night">
 <h2 id="night">The night, note by note</h2>
@@ -164,8 +165,8 @@ const PLACES: Partial<Record<GroupKey, string>> = { healed: 'first', update: 'up
 function writeNumbers(data: PageData, links: PageLinks): Html {
   const [, ...later] = data.runs;
   const numbers = countGroups(data).map(
-    ({ key, label, now, then }) =>
-      html`<li class="${key}"><a href="#${PLACES[key] ?? 'rest'}"><strong>${now}</strong> ${label}</a> <span>${then} after the night</span></li>\n`,
+    ({ key, label, now, before }) =>
+      html`<li class="${key}"><a href="#${PLACES[key] ?? 'rest'}"><strong>${now}</strong> ${label}</a> <span>${before} after the night</span></li>\n`,
   );
   const names = later.map((name, i) => html`${i === 0 ? '' : ', '}${logLink(name, links)}`);
   const extra = data.notes.length - data.night.length;
