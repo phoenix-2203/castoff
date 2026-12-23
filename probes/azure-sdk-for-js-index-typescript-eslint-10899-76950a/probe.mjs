@@ -1,40 +1,46 @@
-// Type-checks small in-memory TypeScript files that hand typescript-eslint's
-// configs to ESLint's own config types.
-import { dirname } from 'node:path';
+// Type-checks in-memory files that use typescript-eslint's shared configs as ESLint configs.
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { couldNotTell, sleep } from './probe-kit.mjs';
 
-const dir = dirname(fileURLToPath(import.meta.url));
-const sources = {
-  // Setup: both packages' types resolve, are not `any`, and ESLint accepts a plain config.
-  control: `
+// The files exist only in memory, but sit in this folder so that packages resolve from here.
+const pathOf = (name) => fileURLToPath(new URL(name, import.meta.url)).replaceAll('\\', '/');
+
+const setup = pathOf('./virtual-setup.ts');
+const linterConfig = pathOf('./virtual-linter-config.ts');
+const defineSetup = pathOf('./virtual-define-setup.ts');
+const defineConfig = pathOf('./virtual-define-config.ts');
+
+const sources = new Map([
+  // Both packages have real types (not any), and Linter.Config accepts good and rejects bad configs.
+  [setup, `
     import type { Linter } from 'eslint';
     import tseslint from 'typescript-eslint';
     type IsAny<T> = 0 extends 1 & T ? true : false;
-    export const notAny: IsAny<(typeof tseslint.configs.recommended)[number]> = false;
-    export const plain: Linter.Config[] = [{ files: ['**/*.ts'], rules: { semi: 'error' } }];`,
-  // Setup: ESLint's type rejects a config that is really wrong.
-  negative: `
-    import type { Linter } from 'eslint';
-    export const wrong: Linter.Config[] = [{ files: 5 }];`,
-  // Setup: defineConfig() exists only in newer ESLint versions.
-  defineControl: `
-    import { defineConfig } from 'eslint/config';
-    export default defineConfig([{ files: ['**/*.ts'], rules: { semi: 'error' } }]);`,
-  // The bug.
-  linterConfig: `
+    export const a: IsAny<Linter.Config> = false;
+    export const b: IsAny<(typeof tseslint.configs.recommended)[number]> = false;
+    export const good: Linter.Config[] = [{ rules: { semi: 'error' } }];
+    // @ts-expect-error
+    export const bad: Linter.Config[] = [{ rules: 5 }];
+  `],
+  [linterConfig, `
     import type { Linter } from 'eslint';
     import tseslint from 'typescript-eslint';
-    export const configs: Linter.Config[] = tseslint.configs.recommended;`,
-  defineConfig: `
+    export const configs: Linter.Config[] = [...tseslint.configs.recommended];
+  `],
+  // Older ESLint releases have no defineConfig().
+  [defineSetup, `
+    import { defineConfig } from 'eslint/config';
+    export const good = defineConfig({ rules: { semi: 'error' } });
+    // @ts-expect-error
+    export const bad = defineConfig({ rules: 5 });
+  `],
+  [defineConfig, `
     import { defineConfig } from 'eslint/config';
     import tseslint from 'typescript-eslint';
-    export default defineConfig(tseslint.configs.recommended);`,
-};
-
-const pathOf = (name) => `${dir}/probe-virtual-${name}.ts`;
-const virtual = new Map(Object.entries(sources).map(([name, text]) => [pathOf(name), text]));
+    export const configs = defineConfig(tseslint.configs.recommended);
+  `],
+]);
 
 const options = {
   strict: true,
@@ -46,42 +52,53 @@ const options = {
   moduleResolution: ts.ModuleResolutionKind.Bundler,
   types: [],
 };
+
 const host = ts.createCompilerHost(options);
 const { fileExists, readFile, getSourceFile } = host;
-host.fileExists = (path) => virtual.has(path) || fileExists.call(host, path);
-host.readFile = (path) => virtual.get(path) ?? readFile.call(host, path);
-host.getSourceFile = (path, languageVersion, ...rest) =>
-  virtual.has(path)
-    ? ts.createSourceFile(path, virtual.get(path), languageVersion, true)
-    : getSourceFile.call(host, path, languageVersion, ...rest);
+host.fileExists = (file) => sources.has(file) || fileExists.call(host, file);
+host.readFile = (file) => sources.get(file) ?? readFile.call(host, file);
+host.getSourceFile = (file, languageVersion, ...rest) =>
+  sources.has(file)
+    ? ts.createSourceFile(file, sources.get(file), languageVersion, true)
+    : getSourceFile.call(host, file, languageVersion, ...rest);
 
-const program = ts.createProgram([...virtual.keys()], options, host);
-const errorsIn = (name) => {
-  const file = program.getSourceFile(pathOf(name));
-  if (!file) couldNotTell(`TypeScript did not load the ${name} file`);
-  return [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)].map(
-    (d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`,
-  );
-};
+const program = ts.createProgram([...sources.keys()], options, host);
 
-const controlErrors = errorsIn('control');
-if (controlErrors.length > 0) couldNotTell('the control file does not type-check', controlErrors.join('\n'));
-if (!errorsIn('negative').some((e) => e.startsWith('TS2322'))) {
-  couldNotTell("ESLint's config type accepts a config that is wrong");
+function check(file) {
+  const sourceFile = program.getSourceFile(file);
+  if (!sourceFile) couldNotTell(`TypeScript did not load ${file}`);
+  return program.getSemanticDiagnostics(sourceFile).map((diagnostic) => ({
+    code: diagnostic.code,
+    text: `TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`,
+  }));
 }
-const hasDefineConfig = errorsIn('defineControl').length === 0;
-console.log(`defineConfig() available: ${hasDefineConfig}`);
 
-const checks = hasDefineConfig ? ['linterConfig', 'defineConfig'] : ['linterConfig'];
-const results = checks.map((name) => ({ name, errors: errorsIn(name) }));
+const textOf = (errors) => errors.map((error) => error.text).join('\n');
+
+const setupErrors = check(setup);
+if (setupErrors.length > 0) couldNotTell('the types did not load as expected', textOf(setupErrors));
+
+const errors = check(linterConfig);
+
+const defineSetupErrors = check(defineSetup);
+if (defineSetupErrors.length === 0) {
+  errors.push(...check(defineConfig));
+} else {
+  console.log(`defineConfig() is not usable here, so only Linter.Config[] is checked:\n${textOf(defineSetupErrors)}`);
+}
+
 await sleep(1000);
 
-for (const { name, errors } of results) {
-  console.log(`${name}: ${errors.length === 0 ? 'type-checks' : errors.join('\n')}`);
+if (errors.length === 0) {
+  console.log('BUG ABSENT: the shared configs are assignable to the ESLint config types.');
+  process.exit(0);
 }
-if (results.some(({ errors }) => errors.length > 0)) {
-  console.log("BUG PRESENT: typescript-eslint's configs are not assignable to ESLint's config types");
+
+console.log(textOf(errors));
+
+// "Not assignable" (TS2322, TS2345) or "No overload matches" (TS2769).
+if (errors.every(({ code }) => [2322, 2345, 2769].includes(code))) {
+  console.log('BUG PRESENT: the shared configs are not assignable to the ESLint config types.');
   process.exit(1);
 }
-console.log("BUG ABSENT: typescript-eslint's configs type-check with ESLint's config types");
-process.exit(0);
+couldNotTell('type checking failed for another reason');
