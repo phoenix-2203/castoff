@@ -1,0 +1,26 @@
+diff --git a/packages/util/zod-function-utils.ts b/packages/util/zod-function-utils.ts
+index a308974..824fc2c 100644
+--- a/packages/util/zod-function-utils.ts
++++ b/packages/util/zod-function-utils.ts
+@@ -69,17 +69,15 @@ export function zFunction<
+   Returns extends z.ZodTypeAny,
+   F extends _fnInner<_tuple<Args>, Returns>,
+ >(args: Args | F, returns?: Returns | F, _impl?: F) {
+-  // Workaround zod limitation @see https://github.com/colinhacks/zod/issues/1264
+-  const def = new z.ZodFunction({
+-    ...z.function()._def,
+-    args: (Array.isArray(args)
++  const def = z.function(
++    (Array.isArray(args)
+       ? z.tuple(args)
+       : isZodType(args)
+       ? z.tuple([args])
+       : z.tuple([])
+     ).rest(z.unknown()),
+-    returns: isZodType(returns) ? returns : z.unknown(),
+-  })
++    isZodType(returns) ? returns : z.unknown(),
++  )
+   const impl = (_impl ?? returns ?? args) as F
+ 
+   // Not sure how to type meta... Exclude<ZFunction<Arg, Returns, F>, F>
