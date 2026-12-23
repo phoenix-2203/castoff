@@ -164,10 +164,45 @@ describe('what plain code finds and decides', () => {
   });
 
   test('"cannot tell" is never ready', async () => {
-    makeWorld({ answer: JSON.stringify({ ...ANSWERS, usedInAnotherWay: { ...ANSWERS['usedInAnotherWay'], answer: 'cannot tell' } }) });
+    makeWorld({ answer: JSON.stringify({ ...ANSWERS, stillNeeded: { ...ANSWERS['stillNeeded'], answer: 'cannot tell' } }) });
     const { result, reasons } = await reviewOne(CLEAN);
     assert.equal(result, 'needs_a_person');
-    assert.match(reasons[0]!, /that the probe did not test\? Cannot tell: /);
+    assert.match(reasons[0]!, /have another reason for it\? Cannot tell: /);
+  });
+
+  test('a use that the probe did not test is only worth checking', async () => {
+    makeWorld({ answer: JSON.stringify({ ...ANSWERS, usedInAnotherWay: { ...ANSWERS['usedInAnotherWay'], answer: 'yes' } }) });
+    const { result, reasons, answers } = await reviewOne(CLEAN);
+    assert.deepEqual([result, reasons, answers!.usedInAnotherWay.answer], ['ready_to_propose', [], 'yes']);
+    assert.match(said.at(-1)!, /^one: ready_to_propose \(Worth checking: Does the project use the package in a way that the probe did not test\? Yes: /);
+  });
+
+  test('saved reviews count by the rule of today, without asking the model again, and the file stays as it is', async () => {
+    const commit = world.addProject('o/project', CLEAN);
+    const ids = ['wide', 'unclear', 'both', 'failed', 'comments'];
+    const dir = world.addRun(root, 'night', ids.map((id) => note({ id, commit })));
+    const facts = { commit, patchProblem: null, changesCode: true, takenOut: [], packageUses: [], morePackageUses: 0, supported: [], notSearched: [] };
+    const saved = (noteId: string, result: string, other: object, reasons = ['as it was then']) => ({
+      ...{ time: '2026-12-23T09:00:00.000Z', noteId, result, reasons, commit, facts, answers: { ...ANSWERS, ...other } },
+    });
+    const change = (name: string, answer: string) => ({ [name]: { ...ANSWERS[name], answer } });
+    const lines = [
+      saved('wide', 'needs_a_person', change('usedInAnotherWay', 'yes')),
+      saved('unclear', 'needs_a_person', change('supportsOldVersions', 'cannot tell')),
+      saved('both', 'needs_a_person', { ...change('usedInAnotherWay', 'cannot tell'), ...change('breaksAnotherFile', 'yes') }),
+      { ...saved('failed', 'could_not_review', {}, ['the clone failed']), facts: null, answers: null },
+      { ...saved('comments', 'ready_to_propose', {}, []), facts: { ...facts, changesCode: false } },
+    ];
+    const text = lines.map((line) => `${JSON.stringify(line)}\n`).join('');
+    writeFileSync(join(dir, 'review.jsonl'), text);
+    await review();
+    assert.deepEqual(said.slice(0, 3), ['ready_to_propose: 1', 'needs_a_person: 3', 'could_not_review: 1']);
+    assert.match(said[3]!, /^wide: ready_to_propose \(Worth checking: .* Yes: /);
+    assert.match(said[4]!, /^unclear: needs_a_person \(Does the project still support versions that have the bug\? Cannot tell: [^;]*\)$/);
+    assert.match(said[5]!, /^both: needs_a_person \(Would the patch break .*; Worth checking: .* Cannot tell: /);
+    assert.deepEqual(said.slice(6), ['failed: could_not_review (the clone failed)', 'comments: needs_a_person (The patch changes only comments)']);
+    assert.equal(readFileSync(join(dir, 'review.jsonl'), 'utf8'), text);
+    assert.deepEqual(world.effects(), []);
   });
 });
 

@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import type { LogLine } from '../src/clock.ts';
 import { saveReport, writeReport } from '../src/report.ts';
 import { ReviewLog } from '../src/review-log.ts';
-import type { Review, ReviewResult } from '../src/review-log.ts';
+import type { ReadReview, ReviewResult } from '../src/review-log.ts';
 import { madeUpNight } from './made-up-night.ts';
 
 /** A log with these events, a minute apart. */
@@ -213,8 +213,8 @@ test('text from elsewhere cannot become markup', () => {
 });
 
 describe('reviews', () => {
-  const reviewOf = (noteId: string, result: ReviewResult, reasons: string[]): Review => ({
-    ...{ time: '2026-12-23T09:00:00.000Z', noteId, result, reasons, commit: null, facts: null, answers: null },
+  const reviewOf = (noteId: string, result: ReviewResult, reasons: string[], worthChecking: string | null = null): ReadReview => ({
+    ...{ time: '2026-12-23T09:00:00.000Z', noteId, result, reasons, commit: null, facts: null, answers: null, worthChecking },
   });
   const lines = logOf([
     ...['fine', 'risky', 'gone', 'new'].flatMap((id) => noteLines(id, 'healed', healed)),
@@ -223,14 +223,16 @@ describe('reviews', () => {
 
   test('there is a count of each, and the result and reasons under each patch', () => {
     const reviews = [
-      reviewOf('fine', 'ready_to_propose', []),
+      reviewOf('fine', 'ready_to_propose', [], 'Another way? Yes: the <i>other</i> mode. (a.js:1)'),
       reviewOf('risky', 'needs_a_person', ['The patch changes only comments', 'It says <b>\nmore']),
       reviewOf('gone', 'could_not_review', ['the clone failed']),
     ];
     const proven = section(writeReport('x', lines, new Map(reviews.map((review) => [review.noteId, review]))), 'What is proven');
     assert.match(proven, /^\nReviews of the patches: `ready_to_propose` 1, `needs_a_person` 1, `could_not_review` 1\.\n/);
     const about = (id: string) => proven.split(`### Can come off: \`${id}\``)[1]!.split('###')[0]!;
-    assert.match(about('fine'), /\n- Review of the patch: `ready_to_propose`\n\n/);
+    assert.equal(proven.match(/^A review is made by a model and can be wrong\. \*\*The project's own tests were not run\.\*\*$/gm)!.length, 1);
+    assert.match(about('fine'), /\n- Review of the patch: `ready_to_propose`\n- Worth checking: Another way\? Yes: the \\<i\\>other\\<\/i\\> mode\. \(a\.js:1\)\n\n/);
+    assert.doesNotMatch(about('risky'), /Worth checking/);
     assert.match(about('risky'), /\n- Review of the patch: `needs_a_person`\n {2}- The patch changes only comments\n {2}- It says \\<b\\> more\n/);
     assert.match(about('gone'), /`could_not_review`\n {2}- the clone failed\n/);
     assert.match(about('new'), /Review of the patch: none yet/);

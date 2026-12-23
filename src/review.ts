@@ -7,9 +7,9 @@ import { findFacts } from './facts.ts';
 import type { Facts } from './facts.ts';
 import { diskProblem, freeDisk, freshWorkDir, takeLock } from './night.ts';
 import { TirionModelProvider } from './reader.ts';
-import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
-import type { Review, ReviewResult } from './review-log.ts';
-import { createReviewer, parseReview, QUESTION_NAMES, QUESTIONS, reviewerPrompt } from './reviewer.ts';
+import { decideReview, REVIEW_RESULTS, ReviewLog } from './review-log.ts';
+import type { Outcome, ReadReview, Review } from './review-log.ts';
+import { createReviewer, parseReview, reviewerPrompt } from './reviewer.ts';
 import type { Answers, ReviewSubject } from './reviewer.ts';
 import { isFinished, readRun } from './runs.ts';
 import type { SavedRun } from './runs.ts';
@@ -76,7 +76,7 @@ async function reviewNote(story: Story, run: SavedRun, workDir: string, options:
   const temp = await mkdtemp(join(workDir, 'review-'));
   let commit: string | null = null;
   let facts: Facts | null = null;
-  const finish = (result: ReviewResult, reasons: string[], answers: Answers | null): Review => ({
+  const finish = ({ result, reasons }: Outcome, answers: Answers | null): Review => ({
     ...{ time: new Date().toISOString(), noteId: story.id, result, reasons, commit, facts, answers },
   });
   try {
@@ -91,10 +91,9 @@ async function reviewNote(story: Story, run: SavedRun, workDir: string, options:
       step('reviewer', () => askTirion(text, { workDir, timeoutMs: REVIEWER_MS, signal: stop ?? signal })),
     );
     const answers = await parseReview(answer, subject, project);
-    const reasons = findReasons(found, answers);
-    return finish(reasons.length === 0 ? 'ready_to_propose' : 'needs_a_person', reasons, answers);
+    return finish(decideReview(found, answers), answers);
   } catch (error) {
-    return finish('could_not_review', [errorText(signal.aborted ? signal.reason : error)], null);
+    return finish({ result: 'could_not_review', reasons: [errorText(signal.aborted ? signal.reason : error)] }, null);
   } finally {
     clocks.stop();
     await rm(temp, { recursive: true, force: true, maxRetries: 5 });
@@ -143,23 +142,13 @@ function sayWaits(say: (line: string) => void): WorkOptions['log'] {
   };
 }
 
-/** Code decides, not the model. It is ready only when there is nothing in this list. */
-export function findReasons({ patchProblem, changesCode, commit }: Pick<Facts, 'patchProblem' | 'changesCode' | 'commit'>, answers: Answers): string[] {
-  const reasons: string[] = [];
-  if (patchProblem !== null) reasons.push(`The patch does not apply to commit ${commit.slice(0, 7)}: ${patchProblem}`);
-  else if (changesCode === false) reasons.push('The patch changes only comments');
-  else if (changesCode === null) reasons.push('It could not be worked out whether the patch changes code');
-  for (const name of QUESTION_NAMES) {
-    const { answer, because, file, line } = answers[name];
-    if (answer !== 'no') reasons.push(`${QUESTIONS[name]} ${answer === 'yes' ? 'Yes' : 'Cannot tell'}: ${because} (${file}:${line})`);
-  }
-  return reasons;
-}
-
-function describeReviews(reviews: readonly Review[]): string[] {
+function describeReviews(reviews: readonly ReadReview[]): string[] {
   return [
     ...REVIEW_RESULTS.map((result) => `${result}: ${reviews.filter((review) => review.result === result).length}`),
-    ...reviews.map(({ noteId, result, reasons }) => `${noteId}: ${result}${reasons.length === 0 ? '' : ` (${oneLine(reasons.join('; '))})`}`),
+    ...reviews.map(({ noteId, result, reasons, worthChecking }) => {
+      const said = [...reasons, ...(worthChecking === null ? [] : [`Worth checking: ${worthChecking}`])];
+      return `${noteId}: ${result}${said.length === 0 ? '' : ` (${oneLine(said.join('; '))})`}`;
+    }),
   ];
 }
 

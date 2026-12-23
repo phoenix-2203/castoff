@@ -98,7 +98,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result, the reasons and what is worth checking under each `Can come off`.
 
 ## Reviews of the patches
 
@@ -120,10 +120,13 @@ A probe proves something about a package. It says nothing about the patch: the R
 
 | Result | When |
 |---|---|
-| `ready_to_propose` | The patch applies, it changes code, and all four answers are no |
+| `ready_to_propose` | The patch applies, it changes code, and the first, second and fourth answer are no |
 | `needs_a_person` | Anything else, with the reasons |
 | `could_not_review` | The clone or the agent failed, or its answer is not usable, with the reason |
 
+- The third answer, about uses that the probe did not test, never changes the result. A probe is small on purpose, so nearly every project does more than it tests. When it is yes or cannot tell, the report shows it under "Worth checking".
+- The result is worked out from the saved facts and answers each time a review is read. So when this rule changes, the reviews that exist count by the new one, without asking the model again and without a change to their file.
+- The report says that a review is made by a model and can be wrong, and that the project's own tests were not run.
 - Each review is one line in `runs/<start time>/review.jsonl`, on the disk before the next one starts. After a kill, the same command goes on with the notes that have no line. The night log is never written to.
 - Limits, the network, the time for one note and a full disk work as they do in the crew. Waits are told on the screen. A note that runs out of time is `could_not_review`.
 - It takes the crew's lock, so a crew and a review never run at once in the same folder.

@@ -6,7 +6,7 @@ import type { RecheckedRun } from './crew.ts';
 import { asPlainText } from './gatekeeper.ts';
 import { HELPER } from './historian.ts';
 import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
-import type { Review } from './review-log.ts';
+import type { ReadReview } from './review-log.ts';
 import { readRun } from './runs.ts';
 import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
@@ -24,7 +24,7 @@ const NO_VERDICT = 'no verdict';
 const MAX_REMARKS = 1500;
 const MAX_REPAIR_WORDS = 500;
 
-type Reviews = ReadonlyMap<string, Review>;
+type Reviews = ReadonlyMap<string, ReadReview>;
 
 /** Writes `morning.md` in the folder of a run, from its night log and its reviews. Returns the file and its first line. */
 export function saveReport(root: string, name: string): { file: string; firstLine: string } {
@@ -54,7 +54,7 @@ export function writeReport(name: string, lines: readonly LogLine[], reviews: Re
     `Run ${code(name)}. It ended because: ${stop?.reason === undefined ? 'it was killed, or is still going on' : plain(stop.reason)}.`,
     ...(recheck === undefined ? [] : compareRuns(recheck, stories)),
     '## What is proven',
-    ...(reviews === null ? [] : [countReviews(reviews)]),
+    ...(reviews === null ? [] : [countReviews(reviews), `A review is made by a model and can be wrong. ${NOT_RUN}`]),
     ...proven(stories, reviews),
     '## What needs you',
     ...needsYou(stories),
@@ -92,9 +92,13 @@ function countReviews(reviews: Reviews): string {
   return `Reviews of the patches: ${counts.join(', ')}.`;
 }
 
-function describeReview(review: Review | undefined): string {
-  if (review === undefined) return 'Review of the patch: none yet';
-  return [`Review of the patch: ${code(review.result)}`, ...review.reasons.map((reason) => `  - ${plain(reason)}`)].join('\n');
+function describeReview(review: ReadReview | undefined): string[] {
+  if (review === undefined) return ['Review of the patch: none yet'];
+  const { result, reasons, worthChecking } = review;
+  return [
+    [`Review of the patch: ${code(result)}`, ...reasons.map((reason) => `  - ${plain(reason)}`)].join('\n'),
+    ...(worthChecking === null ? [] : [`Worth checking: ${plain(worthChecking)}`]),
+  ];
 }
 
 function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
@@ -108,7 +112,7 @@ function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
       ...describeExtras(story),
       `Pull request: ${gate?.url ?? 'none'}, ${plain(gate?.says ?? 'none was opened')}`,
       patch === null ? `No patch. ${NOT_RUN}` : `Patch: ${code(patch)}. ${NOT_RUN}`,
-      ...(patch === null || reviews === null ? [] : [describeReview(reviews.get(story.id))]),
+      ...(patch === null || reviews === null ? [] : describeReview(reviews.get(story.id))),
     ];
     const said = remarks === null ? '' : `\n\nWhat the Remover said about the patch, unchecked:\n\n${asPlainText(remarks.slice(0, MAX_REMARKS))}`;
     return `### Can come off: ${code(story.id)}\n\n${list(lines)}${said}`;
