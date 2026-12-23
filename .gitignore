@@ -1,2 +1,4 @@
 node_modules/
 .castoff/
+# The probes of a run: the healed ones are in probes/, the others in the probes.tar.gz of the run.
+runs/*/probes/*/probe.mjs
