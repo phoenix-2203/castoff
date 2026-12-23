@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { NightLog } from '../src/night-log.ts';
 
 const MINUTE = 60_000;
@@ -126,14 +126,16 @@ test('nothing can be written after stop', () => {
   assert.deepEqual(eventsOf(log), ['start', 'stop']);
 });
 
-test('the heartbeat does not keep the process alive', async () => {
-  mock.timers.reset();
-  const { spawn } = await import('node:child_process');
+test('the heartbeat does not keep the process alive', () => {
+  // Node lists only the timers that would keep it alive.
   const script = `import { NightLog } from ${JSON.stringify(new URL('../src/night-log.ts', import.meta.url).href)};
-    NightLog.start(${JSON.stringify(runsDir)});`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
-  const exited = new Promise((resolve) => child.on('exit', resolve));
-  const result = await Promise.race([exited, sleep(10_000, 'still running', { ref: false })]);
-  child.kill();
-  assert.equal(result, 0);
+    const timers = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    const before = timers();
+    NightLog.start(${JSON.stringify(runsDir)});
+    const after = timers();
+    setInterval(() => {}, 1000);
+    console.log(before, after, timers());
+    process.exit(0);`;
+  const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(stdout, '0 0 1\n', stderr);
 });

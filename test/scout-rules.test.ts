@@ -31,9 +31,10 @@ describe('findRemovalNotes', () => {
   });
 
   test('stays fast on a line made to be slow', () => {
-    const start = Date.now();
+    // The time this process really worked, because a busy machine can also let it wait.
+    const start = process.cpuUsage();
     notesIn(`${'*'.repeat(200_000)}\u2028\n${' /'.repeat(100_000)}\n{/*${'*/'.repeat(100_000)}`);
-    assert.ok(Date.now() - start < 1000);
+    assert.ok(process.cpuUsage(start).user < 1_000_000);
   });
 
   test('gives each link once', () => {

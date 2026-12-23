@@ -10,10 +10,13 @@ export interface FakeWorld {
   path: string;
   /** What the fakes did, in order: `start <step>` and `done <step>`. */
   effects(): string[];
-  /** While this file exists, the named step hangs after it starts. */
-  holdFile(step: string): string;
-  /** While this file exists, the named step hangs after its work is done, before it answers. */
-  holdAfterFile(step: string): string;
+  /**
+   * While this file exists, the named step hangs after it starts. With `nth` only that start of it, counted from 1, so
+   * that a test can set the hold before the crew starts and never has to be faster than the crew.
+   */
+  holdFile(step: string, nth?: number): string;
+  /** The same, but the step hangs after its work is done, before it answers. */
+  holdAfterFile(step: string, nth?: number): string;
   note(id: string): Note;
 }
 
@@ -63,7 +66,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
   mkdirSync(dir, { recursive: true });
   createOwnRepo(dir, options.sonar ?? ['OK']);
   const effectsFile = join(dir, 'effects.log');
-  const holdFile = (step: string) => join(dir, `hold-${step}`);
+  const holdFile = (step: string, nth?: number) => join(dir, ['hold', step, nth].filter((part) => part !== undefined).join('-'));
   const reading = { link: 'workaround', packageName: 'buggy', extraPackages: [], bug: 'It breaks.', cannotTest: null, ...options.reading };
   const probe = options.probe ?? GOOD_PROBE;
   const issue = {
@@ -81,10 +84,14 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     import fs from 'node:fs';
     const step = async (name, work) => {
       fs.appendFileSync(${JSON.stringify(effectsFile)}, 'start ' + name + '\\n');
-      while (fs.existsSync(${JSON.stringify(join(dir, 'hold-'))} + name)) await new Promise((r) => setTimeout(r, 20));
+      const nth = fs.readFileSync(${JSON.stringify(effectsFile)}, 'utf8').split('\\n').filter((line) => line === 'start ' + name).length;
+      const released = async (hold) => {
+        while (fs.existsSync(hold + name) || fs.existsSync(hold + name + '-' + nth)) await new Promise((r) => setTimeout(r, 20));
+      };
+      await released(${JSON.stringify(join(dir, 'hold-'))});
       await work();
       fs.appendFileSync(${JSON.stringify(effectsFile)}, 'done ' + name + '\\n');
-      while (fs.existsSync(${JSON.stringify(join(dir, 'hold-after-'))} + name)) await new Promise((r) => setTimeout(r, 20));
+      await released(${JSON.stringify(join(dir, 'hold-after-'))});
     };`;
 
   const tirion = `${track}
@@ -159,7 +166,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     path: installFakes(join(dir, 'bin'), { tirion, npm, gh }),
     effects: () => (existsSync(effectsFile) ? readFileSync(effectsFile, 'utf8').trimEnd().split('\n') : []),
     holdFile,
-    holdAfterFile: (step) => join(dir, `hold-after-${step}`),
+    holdAfterFile: (step, nth) => holdFile(`after-${step}`, nth),
     note: (id) => ({ id, repo: 'o/project', path: FILE, text: 'remove once fixed', url: URL }),
   };
 }

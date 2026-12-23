@@ -140,6 +140,13 @@ async function tryNow(options: Partial<TryOptions> = {}): Promise<Record<string,
   return Object.fromEntries(tries().map((one) => [one.noteId, one]));
 }
 
+async function until(what: string, ready: () => boolean): Promise<void> {
+  for (let waited = 0; !ready(); waited += 20) {
+    if (waited > 30_000) throw new Error(`timed out waiting for ${what}`);
+    await sleep(20);
+  }
+}
+
 test('each of the three results, with what ran and why', async () => {
   makeWorld({
     good: {},
@@ -188,7 +195,12 @@ test('a result that is missing, too large or not what it should be is could_not_
 
 test('never more than 4 jobs at a time', async () => {
   makeWorld(Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`note-${i}`, {}])));
-  await tryNow();
+  // No job ends before there are as many as there can be.
+  writeFileSync(join(world(), 'hold'), '');
+  const trying = tryNow();
+  await until('the first jobs', () => log('running.log').length === 4);
+  rmSync(join(world(), 'hold'));
+  await trying;
   assert.equal(started().length, 9);
   assert.equal(Math.max(...log('running.log').map(Number)), 4);
 });
@@ -236,12 +248,6 @@ describe('kill -9 never starts a job twice', () => {
     child.stdout.on('data', (chunk) => (output += chunk));
     child.stderr.on('data', (chunk) => (output += chunk));
     return { child, finished: new Promise<string>((resolve) => child.on('close', () => resolve(output))) };
-  };
-  const until = async (what: string, ready: () => boolean) => {
-    for (let waited = 0; !ready(); waited += 20) {
-      if (waited > 30_000) throw new Error(`timed out waiting for ${what}`);
-      await sleep(20);
-    }
   };
   const saved = () => JSON.parse(readFileSync(join(root, '.castoff/tries/night/one.json'), 'utf8'));
 

@@ -4,9 +4,10 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { HOUR } from '../src/clock.ts';
 import { runCrew } from '../src/crew.ts';
 import type { CrewOptions } from '../src/crew.ts';
 import { createFakeWorld, GOOD_PROBE, UNSURE_PROBE } from './crew-fakes.ts';
@@ -79,10 +80,9 @@ const events = () =>
 describe('kill -9 in the middle of the second note', () => {
   for (const step of ['reader', 'prover', 'remover']) {
     test(`during ${step}: no finished step runs twice`, async () => {
-      // The first note runs freely. The hold is set once it is done, so the second note stops at the step.
+      // The first note runs freely, and the second one stops at the step.
+      writeFileSync(world.holdFile(step, 2), '');
       const { child, finished } = start('run', '--notes', 'notes.json');
-      await until('the first note', () => done().length >= STEPS.length);
-      writeFileSync(world.holdFile(step), '');
       const startsOf = () => world.effects().filter((line) => line === `start ${step}`).length;
       await until(`the second ${step}`, () => startsOf() === 2);
 
@@ -93,10 +93,11 @@ describe('kill -9 in the middle of the second note', () => {
       await finished;
       assert.match((await castoff('status')).output, new RegExp(`stopped half way[\\s\\S]*first: healed[\\s\\S]*second: next step is ${step}`));
 
+      writeFileSync(world.holdFile(step, 3), '');
       const again = start('run', '--notes', 'notes.json');
       await until(`${step} to start again`, () => startsOf() === 3);
       // From here the leftover Tirion would finish too, if the new crew had not stopped it.
-      rmSync(world.holdFile(step));
+      for (const nth of [2, 3]) rmSync(world.holdFile(step, nth));
       const { code, output } = await again.finished;
       assert.equal(code, 0, output);
       assert.match(output, /second: continuing\nsecond: healed/);
@@ -142,14 +143,13 @@ test('kill -9 between the repair of a probe and the second judging: the repair i
 describe('kill -9 after GitHub did it, before the crew could save that', () => {
   for (const step of ['branch', 'pull', 'merge']) {
     test(`${step} is found done and not repeated`, async () => {
+      writeFileSync(world.holdAfterFile(step, 2), '');
       const { child, finished } = start('run', '--notes', 'notes.json');
-      await until('the first note', () => done().length >= STEPS.length);
-      writeFileSync(world.holdAfterFile(step), '');
       await until(`the second ${step}`, () => done().filter((name) => name === step).length === 2);
       child.kill('SIGKILL');
       await finished;
 
-      rmSync(world.holdAfterFile(step));
+      rmSync(world.holdAfterFile(step, 2));
       const { code, output } = await castoff('run', '--notes', 'notes.json');
       assert.equal(code, 0, output);
       assert.match(output, /second: healed[\s\S]*pull\/2, merged, after SonarQube and the GitHub checks passed/);
@@ -234,7 +234,16 @@ describe('when a run stops', () => {
 
   test('--stop-at cuts off the note that is in progress', async () => {
     writeFileSync(world.holdFile('prover'), '');
-    await runHere({ notes: [world.note('first')], stopAt: new Date(Date.now() + 4000) });
+    const stopAt = new Date(Date.now() + HOUR);
+    const running = runHere({ notes: [world.note('first')], stopAt });
+    // The limit comes once the step is there, however long that took.
+    await until('the prover', () => world.effects().includes('start prover'));
+    mock.timers.enable({ apis: ['Date'], now: stopAt });
+    try {
+      await running;
+    } finally {
+      mock.timers.reset();
+    }
     assert.ok(lines.includes('stopped: the hard limit of --stop-at'));
     const names = events().map(({ event }) => event);
     assert.deepEqual(names.slice(-3), ['step_failed', 'cut_off', 'stop']);

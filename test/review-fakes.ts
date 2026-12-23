@@ -45,8 +45,8 @@ export interface ReviewWorld {
   path: string;
   /** What the fakes did, in order. */
   effects(): string[];
-  /** While this file exists, fake Tirion hangs after it starts. */
-  holdFile: string;
+  /** While this file exists, fake Tirion hangs after it starts for the nth time, counted from 1. */
+  holdFile(nth: number): string;
   /** What fake Tirion was asked, all of it. */
   prompts(): string;
   /** Makes a project that can be cloned. Returns its commit. */
@@ -69,7 +69,8 @@ export function createReviewWorld(dir: string, options: ReviewWorldOptions = {})
     const args = process.argv.slice(2);
     fs.appendFileSync(${JSON.stringify(promptsFile)}, fs.readFileSync(0, 'utf8'));
     track('start tirion ' + args[args.indexOf('--mode') + 1]);
-    while (fs.existsSync(${JSON.stringify(holdFile)})) await new Promise((r) => setTimeout(r, 20));
+    const nth = fs.readFileSync(${JSON.stringify(effectsFile)}, 'utf8').split('\\n').filter((line) => line.startsWith('start tirion ')).length;
+    while (fs.existsSync(${JSON.stringify(holdFile)} + '-' + nth)) await new Promise((r) => setTimeout(r, 20));
     const always = ${JSON.stringify(options.tirionAlwaysFails ?? null)};
     const once = ${JSON.stringify(options.tirionFailsOnce ?? null)};
     const failure = always ?? (fs.existsSync(${JSON.stringify(failed)}) ? null : once);
@@ -115,7 +116,7 @@ export function createReviewWorld(dir: string, options: ReviewWorldOptions = {})
     path: installFakes(join(dir, 'bin'), { tirion, npm, git }),
     effects: () => (existsSync(effectsFile) ? readFileSync(effectsFile, 'utf8').trimEnd().split('\n') : []),
     prompts: () => readFileSync(promptsFile, 'utf8'),
-    holdFile,
+    holdFile: (nth) => `${holdFile}-${nth}`,
     addProject: (repo, files) => {
       const home = join(projects, `${repo}.git`);
       writeFiles(home, files);

@@ -364,16 +364,15 @@ test('kill -9 between two reviews: the second start does only the note that is l
   };
   const asked = () => world.effects().filter((line) => line === 'start tirion ask').length;
 
+  writeFileSync(world.holdFile(2), '');
   const { child, finished } = start();
-  await until('the first review', () => existsSync(join(dir, 'review.jsonl')) && reviews().length === 1);
-  writeFileSync(world.holdFile, '');
   await until('the second note', () => asked() === 2);
   child.kill('SIGKILL');
   await finished;
   assert.deepEqual(reviews().map(({ noteId }) => noteId), ['one']);
   // The kill can also cut a line in half.
   appendFileSync(join(dir, 'review.jsonl'), '{"noteId":"tw');
-  rmSync(world.holdFile);
+  rmSync(world.holdFile(2));
 
   const output = await start().finished;
   assert.match(output, /^two: started\nready_to_propose: 2\nneeds_a_person: 0\ncould_not_review: 0\none: ready_to_propose\ntwo: ready_to_propose\n$/);
