@@ -1,0 +1,62 @@
+diff --git a/common/tools/eslint-plugin-azure-sdk/src/configs/index.ts b/common/tools/eslint-plugin-azure-sdk/src/configs/index.ts
+index 528a7d0..80cb42d 100644
+--- a/common/tools/eslint-plugin-azure-sdk/src/configs/index.ts
++++ b/common/tools/eslint-plugin-azure-sdk/src/configs/index.ts
+@@ -11,27 +11,6 @@ import promise from "eslint-plugin-promise";
+ import eslintCustomized from "./eslint-customized.js";
+ import azureSdkCustomized from "./azure-sdk-customized.js";
+ 
+-// Type assertion helper to work around type incompatibilities between
+-// typescript-eslint's FlatConfig types and ESLint core's defineConfig types
+-// See: https://github.com/typescript-eslint/typescript-eslint/issues/10899
+-/**
+- * Wraps a configuration object to be used as a config argument.
+- *
+- * @typeParam T - The type of the configuration object
+- * @param config - The configuration object to wrap
+- * @returns The configuration cast as `never`
+- *
+- * @remarks
+- * The cast to `never` is used as a workaround for type incompatibilities between
+- * different versions of ESLint config types or between flat config and legacy config formats.
+- * Since `never` is the bottom type in TypeScript (assignable to any type), casting to `never`
+- * effectively bypasses the type checker, allowing the config to be passed to functions
+- * that may expect slightly different type signatures without causing compilation errors.
+- */
+-function bypassTypeCheck<T>(config: T) {
+-  return config as never;
+-}
+-
+ function recommended(plugin: FlatConfig.Plugin, options: { typeChecked: boolean }) {
+   return defineConfig(
+     {
+@@ -45,16 +24,16 @@ function recommended(plugin: FlatConfig.Plugin, options: { typeChecked: boolean
+     eslintConfigPrettier,
+     {
+       plugins: {
+-        "@azure/azure-sdk": bypassTypeCheck(plugin),
+-        promise: bypassTypeCheck(promise),
++        "@azure/azure-sdk": plugin,
++        promise,
+       },
+     },
+ 
+-    bypassTypeCheck(promise.configs["flat/recommended"]),
++    promise.configs["flat/recommended"],
+ 
+     // azure sdk customized
+     eslintCustomized,
+-    ...azureSdkCustomized(typescriptEslint.parser).map(bypassTypeCheck),
++    ...azureSdkCustomized(typescriptEslint.parser),
+   );
+ }
+ 
+@@ -79,7 +58,7 @@ export default (plugin: FlatConfig.Plugin) => ({
+     eslintConfigPrettier,
+     {
+       plugins: {
+-        "@azure/azure-sdk": bypassTypeCheck(plugin),
++        "@azure/azure-sdk": plugin,
+       },
+     },
+     {
