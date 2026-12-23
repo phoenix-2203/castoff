@@ -1,0 +1,15 @@
+diff --git a/frontend/src/setupTests.ts b/frontend/src/setupTests.ts
+index 7a24cf5..4ac776b 100644
+--- a/frontend/src/setupTests.ts
++++ b/frontend/src/setupTests.ts
+@@ -1,10 +1,7 @@
+ import "@testing-library/jest-dom/vitest";
+ import { mswServer, resetTodos } from "./test-lib/test-server";
+-import { setGlobalOrigin } from "undici";
+ 
+ beforeAll(() => {
+-    // Workaround for native fetch/msw2.0: https://github.com/mswjs/msw/issues/1625
+-    setGlobalOrigin(window.location.href);
+     mswServer.listen({ onUnhandledRequest: "error" });
+ });
+ 
