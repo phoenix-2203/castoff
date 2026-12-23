@@ -1,0 +1,42 @@
+diff --git a/src/Project/transformers/builtin/transformPaths.ts b/src/Project/transformers/builtin/transformPaths.ts
+index 6e890b0..1c22a70 100644
+--- a/src/Project/transformers/builtin/transformPaths.ts
++++ b/src/Project/transformers/builtin/transformPaths.ts
+@@ -200,10 +200,6 @@ export default function transformer(program: ts.Program, config: TsTransformPath
+ 			 * Update ImportDeclaration / ExportDeclaration
+ 			 * import ... 'module';
+ 			 * export ... 'module';
+-			 *
+-			 * This implements a workaround for the following TS issues:
+-			 * @see https://github.com/microsoft/TypeScript/issues/40603
+-			 * @see https://github.com/microsoft/TypeScript/issues/31446
+ 			 */
+ 			if (
+ 				(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+@@ -211,24 +207,14 @@ export default function transformer(program: ts.Program, config: TsTransformPath
+ 				ts.isStringLiteral(node.moduleSpecifier)
+ 			)
+ 				return update(node, node.moduleSpecifier.text, p => {
+-					const newNode = factory.createStringLiteral(p.text);
+-					ts.setSourceMapRange(newNode, ts.getSourceMapRange(node));
+-					ts.setTextRange(newNode, node.moduleSpecifier);
+-
+ 					return ts.isImportDeclaration(node)
+-						? factory.updateImportDeclaration(
+-								node,
+-								node.modifiers,
+-								node.importClause,
+-								newNode,
+-								node.attributes,
+-							)
++						? factory.updateImportDeclaration(node, node.modifiers, node.importClause, p, node.attributes)
+ 						: factory.updateExportDeclaration(
+ 								node,
+ 								node.modifiers,
+ 								node.isTypeOnly,
+ 								node.exportClause,
+-								newNode,
++								p,
+ 								node.attributes,
+ 							);
+ 				});
