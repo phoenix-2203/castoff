@@ -1,0 +1,15 @@
+diff --git a/.erb/configs/webpack.config.main.prod.ts b/.erb/configs/webpack.config.main.prod.ts
+index d4b3e39..9a08ba7 100644
+--- a/.erb/configs/webpack.config.main.prod.ts
++++ b/.erb/configs/webpack.config.main.prod.ts
+@@ -38,10 +38,6 @@ const configuration: webpack.Configuration = {
+ 
+   target: 'electron-main',
+ 
+-  /* Temp workaround to fix https://github.com/mqttjs/MQTT.js/issues/1233 */
+-  module: {
+-    rules: [],
+-  },
+   entry: {
+     main: path.join(webpackPaths.srcMainPath, 'main.ts'),
+     preload: path.join(webpackPaths.srcMainPath, 'preload.ts'),
