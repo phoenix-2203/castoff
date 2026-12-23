@@ -1,0 +1,20 @@
+diff --git a/libs/app-routing/utils/src/lib/use-app-navigate.ts b/libs/app-routing/utils/src/lib/use-app-navigate.ts
+index d07907b..0ec83a1 100644
+--- a/libs/app-routing/utils/src/lib/use-app-navigate.ts
++++ b/libs/app-routing/utils/src/lib/use-app-navigate.ts
+@@ -3,14 +3,8 @@
+  * For licensing, see https://github.com/mudita/mudita-center/blob/master/LICENSE.md
+  */
+ 
+-import { useRef } from "react"
+ import { useNavigate } from "react-router"
+ 
+-// Workaround for the issue with `useNavigate` causing re-renders
+-// See: https://github.com/remix-run/react-router/issues/7634
+ export const useAppNavigate = () => {
+-  const navigate = useRef(useNavigate())
+-
+-  // eslint-disable-next-line react-hooks/refs
+-  return navigate.current
++  return useNavigate()
+ }
