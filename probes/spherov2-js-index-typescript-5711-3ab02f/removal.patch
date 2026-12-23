@@ -1,0 +1,21 @@
+diff --git a/lib/src/commands/index.ts b/lib/src/commands/index.ts
+index fccaabd..bd3c54e 100644
+--- a/lib/src/commands/index.ts
++++ b/lib/src/commands/index.ts
+@@ -5,15 +5,8 @@ import power from './power';
+ import somethingApi from './something-api';
+ import systemInfo from './system-info';
+ import sensor from './sensor';
+-import { Flags, ICommandPartial, ICommandWithRaw, DriveFlag } from './types';
++import { Flags, ICommandPartial, ICommandWithRaw } from './types';
+ import userIo from './user-io';
+-import { Stance } from '../toys/types';
+-
+-// WORKAROUND for https://github.com/Microsoft/TypeScript/issues/5711
+-export interface IReExport {
+-  a: DriveFlag;
+-  b: Stance;
+-}
+ 
+ const sequencer = () => {
+   let s = 0;
