@@ -311,6 +311,24 @@ test('a request that needs a person is refused and logged', async () => {
   assert.ok(events().some(({ event, result }) => event === 'step_failed' && /permission request denied/.test(result)));
 });
 
+test('when the time runs out between two steps, the saved reason still says so', async () => {
+  const store = openStore(temp, 'the-run', 'n');
+  const abort = new AbortController();
+  const append = store.appendCheckpoint.bind(store);
+  // The versions step is done and saved, and the next one has not started.
+  store.appendCheckpoint = async (save) => {
+    if (save.checkpoint.nextNodeIds.includes('prover')) abort.abort(new Error('the note used up its working time'));
+    return append(save);
+  };
+  Object.assign(context, { store, signal: abort.signal });
+  const result = await runIn();
+  assert.equal(result.verdict, 'error');
+  assert.match(result.reason, /used up its working time/);
+  assert.ok(events().every(({ event }) => event !== 'step_failed'));
+  assert.ok(!stepsDone().includes('prover'));
+  assert.deepEqual(await savedResult(openStore(temp, 'the-run', 'n'), 'n'), result);
+});
+
 test('a note that takes too long is an error', async () => {
   context.noteMs = 1500;
   const result = await runIn({ probe: 'setInterval(() => {}, 1000);' });

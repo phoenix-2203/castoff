@@ -441,7 +441,10 @@ export async function savedResult(store: WorkflowRunStore, noteId: string): Prom
     return collectResult(Object.fromEntries(outputs) as Partial<Outputs>);
   }
   const failed = record.run.steps.findLast((step) => step.status === 'failed');
-  return failure(failed === undefined ? `the workflow ${record.status}` : `${failed.nodeId}: ${failed.error}`);
+  if (failed !== undefined) return failure(`${failed.nodeId}: ${failed.error}`);
+  // It ended between two steps, such as when its time ran out there. Then only the run as a whole has the reason.
+  const { error } = Object(record.run.output) as { error?: unknown };
+  return failure(typeof error === 'string' ? error : `the workflow ${record.status}`);
 }
 
 function collectResult(done: Partial<Outputs>): NoteResult {
