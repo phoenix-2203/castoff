@@ -61,6 +61,7 @@ if (actWarnings().length === 0) couldNotTell('the act warning is not active in t
 errors = [];
 let callbackDone = false;
 let settled = false;
+let failure;
 const result = act(async () => {
   await Promise.resolve();
   target.setCount(1);
@@ -69,16 +70,21 @@ const result = act(async () => {
   callbackDone = true;
 });
 // Not awaited directly: where async act() is unsupported, its then() never settles.
-Promise.resolve(result).then(() => {
-  settled = true;
-});
+Promise.resolve(result).then(
+  () => {
+    settled = true;
+  },
+  (error) => {
+    failure = error;
+  },
+);
 await sleep(1500);
 
 const text = target.container.textContent;
 const warnings = actWarnings();
 console.log({ callbackDone, settled, text, actWarnings: warnings.length, errors });
 
-if (!callbackDone) couldNotTell('the async callback did not finish');
+if (!callbackDone) couldNotTell('the async callback did not finish', failure);
 if (warnings.length > 0) {
   console.log('Bug present: updates inside async act() were reported as not wrapped in act(...)');
   process.exit(1);
@@ -87,4 +93,4 @@ if (settled && text === '2') {
   console.log('Bug absent: async act() settled, updates were flushed, no act warning');
   process.exit(0);
 }
-couldNotTell('no act warning, but async act() did not settle with the updates flushed');
+couldNotTell('no act warning, but async act() did not settle with the updates flushed', failure);
