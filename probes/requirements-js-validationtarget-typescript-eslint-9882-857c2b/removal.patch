@@ -1,0 +1,17 @@
+diff --git a/src/internal/util/ValidationTarget.mts b/src/internal/util/ValidationTarget.mts
+index 50dd752..00f27fd 100644
+--- a/src/internal/util/ValidationTarget.mts
++++ b/src/internal/util/ValidationTarget.mts
+@@ -137,11 +137,10 @@ class ValidationTarget<T>
+ 	 * @returns the value
+ 	 * @throws U if the value is invalid
+ 	 */
+-	public orThrow(errorSupplier: () => Error): T
++	public orThrow<U extends Error>(errorSupplier: () => U): T
+ 	{
+ 		if (this.valid)
+ 			return this.value;
+-		// WORKAROUND: https://github.com/typescript-eslint/typescript-eslint/issues/9882
+ 		throw errorSupplier();
+ 	}
+ 
