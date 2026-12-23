@@ -12,11 +12,22 @@ export interface FakeRegistry {
   close(): Promise<void>;
 }
 
-/** A local npm registry. `packages` maps each name to its versions, and each version to its index.js. */
+/**
+ * A local npm registry. `packages` maps each name to its versions, and each version to its index.js.
+ * `peers` maps `name@version` to the peer dependencies of that version.
+ */
 export async function startRegistry(
   workDir: string,
   packages: Record<string, Record<string, string>>,
+  peers: Record<string, Record<string, string>> = {},
 ): Promise<FakeRegistry> {
+  const manifest = (name: string, version: string) => ({
+    name,
+    version,
+    main: 'index.js',
+    scripts: { postinstall: 'node -e "require(\'fs\').writeFileSync(\'script-ran\', \'\')"' },
+    peerDependencies: peers[`${name}@${version}`] ?? {},
+  });
   const tarballs = new Map<string, Buffer>();
   for (const [name, versions] of Object.entries(packages)) {
     for (const [version, source] of Object.entries(versions)) {
@@ -70,14 +81,5 @@ export async function startRegistry(
         server.close(() => resolve());
         server.closeAllConnections();
       }),
-  };
-}
-
-function manifest(name: string, version: string) {
-  return {
-    name,
-    version,
-    main: 'index.js',
-    scripts: { postinstall: 'node -e "require(\'fs\').writeFileSync(\'script-ran\', \'\')"' },
   };
 }

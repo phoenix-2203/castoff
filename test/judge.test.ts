@@ -16,10 +16,12 @@ let options: ProbeOptions;
 
 before(async () => {
   mkdirSync(parentDir);
-  registry = await startRegistry(join(temp, 'registry'), {
+  const packages = {
     buggy: { '1.0.0': 'exports.broken = true;', '2.0.0': 'exports.broken = false;' },
     helper: { '3.1.0': `exports.version = '3.1.0';`, '3.2.0': `exports.version = '3.2.0';` },
-  });
+    plugin: { '1.0.0': `exports.name = 'plugin';` },
+  };
+  registry = await startRegistry(join(temp, 'registry'), packages, { 'plugin@1.0.0': { buggy: '^1.0.0' } });
   options = { parentDir, registry: registry.url };
 });
 
@@ -58,6 +60,16 @@ describe('extra packages', () => {
     const { old, current } = await runBothVersions(request, { old: '1.0.0', current: '2.0.0' }, options);
     assert.deepEqual(old.map((run) => [run.exitCode, run.output]), Array(3).fill([1, 'helper 3.1.0\n']));
     assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, 'helper 3.1.0\n']));
+  });
+
+  test('install even when one does not allow the version under test as its peer', async () => {
+    const probe = `import buggy from 'buggy';
+      import plugin from 'plugin';
+      if (plugin.name !== 'plugin') process.exit(2);
+      process.exit(buggy.broken ? 1 : 0);`;
+    const request = { packageName: 'buggy', extraPackages: { plugin: '1.0.0' }, probe };
+    const { old, current } = await runBothVersions(request, { old: '1.0.0', current: '2.0.0' }, options);
+    assert.deepEqual([...old, ...current].map((run) => run.exitCode), [1, 1, 1, 0, 0, 0]);
   });
 
   test('follow the same name and version checks', async () => {

@@ -123,7 +123,8 @@ export async function runProbe(request: ProbeRequest, options: ProbeOptions = {}
 }
 
 async function install(dir: string, home: string, spec: string, options: ProbeOptions): Promise<void> {
-  const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-update-notifier'];
+  // Real projects use versions together that do not allow each other as peers, and npm would refuse those.
+  const args = ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-update-notifier'];
   if (options.registry !== undefined) args.push(`--registry=${options.registry}`);
   const result = await run('npm', args, {
     cwd: dir,
