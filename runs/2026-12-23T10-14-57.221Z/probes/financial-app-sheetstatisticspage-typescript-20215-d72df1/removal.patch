@@ -1,0 +1,24 @@
+diff --git a/src/App/js/App/Pages/Archive/SheetStatisticsPage.ts b/src/App/js/App/Pages/Archive/SheetStatisticsPage.ts
+index 2ae6e49..71cd0a7 100644
+--- a/src/App/js/App/Pages/Archive/SheetStatisticsPage.ts
++++ b/src/App/js/App/Pages/Archive/SheetStatisticsPage.ts
+@@ -51,8 +51,7 @@ class SheetStatisticsPage extends Page {
+     });
+ 
+     public previousDate = ko.pureComputed(() => {
+-        // TODO: workaround TS bug https://github.com/Microsoft/TypeScript/issues/20215
+-        const date = new Date(this.date() as any);
++        const date = new Date(this.date()!);
+         date.setMonth(date.getMonth() - 1);
+ 
+         return date;
+@@ -69,8 +68,7 @@ class SheetStatisticsPage extends Page {
+     });
+ 
+     public nextDate = ko.pureComputed(() => {
+-        // TODO: workaround TS bug https://github.com/Microsoft/TypeScript/issues/20215
+-        const date = new Date(this.date() as any);
++        const date = new Date(this.date()!);
+         date.setMonth(date.getMonth() + 1);
+ 
+         return date;

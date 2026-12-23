@@ -1,0 +1,14 @@
+diff --git a/packages/jest-snapshot/src/InlineSnapshots.ts b/packages/jest-snapshot/src/InlineSnapshots.ts
+index 17d790c..c8a83df 100644
+--- a/packages/jest-snapshot/src/InlineSnapshots.ts
++++ b/packages/jest-snapshot/src/InlineSnapshots.ts
+@@ -172,9 +172,6 @@ const createFormattingParser =
+     inferredParser: PrettierParserName,
+   ): PrettierCustomParser =>
+   (text, parsers, options) => {
+-    // Workaround for https://github.com/prettier/prettier/issues/3150
+-    options.parser = inferredParser;
+-
+     const ast = parsers[inferredParser](text, options);
+     processPrettierAst(ast, options, snapshotMatcherNames);
+ 
