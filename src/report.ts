@@ -49,10 +49,12 @@ export function writeReport(name: string, lines: readonly LogLine[]): string {
   const clock = readClock(lines);
   const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean };
   const stop = lines.findLast(({ event }) => event === 'stop')?.result as { reason?: string } | undefined;
-  const checked = stories.filter(({ result }) => result !== null && result.verdict !== 'error').length;
+  const decided = stories.filter(({ result }) => result !== null).length;
+  const errors = withVerdict(stories, 'error').length;
   const healed = withVerdict(stories, 'healed').length;
   const title =
-    `# ${start.rehearsal === true ? 'Rehearsal: ' : ''}${count(checked, 'note was', 'notes were')} checked and ` +
+    `# ${start.rehearsal === true ? 'Rehearsal: ' : ''}${count(decided, 'note', 'notes')} got a verdict ` +
+    `(${count(errors, 'error', 'errors')}) and ` +
     `${count(healed, 'workaround', 'workarounds')} can come off`;
   return [
     title,

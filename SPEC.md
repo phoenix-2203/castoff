@@ -85,7 +85,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes were checked and how many workarounds can come off. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone.
 
 ## The strict clock
 

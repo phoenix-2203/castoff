@@ -171,7 +171,7 @@ test('a new run has its own state, and does the notes again', async () => {
   // The report is written at the end, and can be made again from the log.
   const [run] = logs();
   const saved = readFileSync(join(root, 'runs', run!, 'morning.md'), 'utf8');
-  assert.match(saved, /2 notes were checked and 2 workarounds can come off\n/);
+  assert.match(saved, /2 notes got a verdict \(0 errors\) and 2 workarounds can come off\n/);
   rmSync(join(root, 'runs', run!, 'morning.md'));
   assert.equal((await castoff('report', run!)).code, 0);
   assert.equal(readFileSync(join(root, 'runs', run!, 'morning.md'), 'utf8'), saved);

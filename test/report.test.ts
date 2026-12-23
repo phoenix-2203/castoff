@@ -36,15 +36,23 @@ function noteLines(id: string, verdict: string, extra: object = {}, looked: obje
 const healed = { patch: 'runs/x/probes/good/removal.patch', remarks: 'I removed it.', gate };
 const section = (report: string, title: string) => report.split(`\n## ${title}\n`)[1]!.split('\n## ')[0]!;
 
-test('the first line says how many were checked and how many can come off', () => {
+test('the first line counts every verdict, the errors too, and how many can come off', () => {
   const first = (...events: Partial<LogLine>[][]) => writeReport('x', logOf(events.flat())).split('\n')[0];
-  assert.equal(first(noteLines('good', 'healed', healed)), '# 1 note was checked and 1 workaround can come off');
+  assert.equal(first(noteLines('good', 'healed', healed)), '# 1 note got a verdict (0 errors) and 1 workaround can come off');
   assert.equal(
     first(noteLines('good', 'healed', healed), noteLines('b', 'still_broken'), noteLines('c', 'error')),
-    '# 2 notes were checked and 1 workaround can come off',
+    '# 3 notes got a verdict (1 error) and 1 workaround can come off',
   );
-  assert.equal(first(), '# 0 notes were checked and 0 workarounds can come off');
+  assert.equal(first(), '# 0 notes got a verdict (0 errors) and 0 workarounds can come off');
   assert.match(writeReport('x', logOf([], { rehearsal: true })), /^# Rehearsal: 0 notes/);
+});
+
+test('the total of the first line is the total of the table', () => {
+  const half = { noteId: 'half', event: 'note_start', result: { repo: 'o/r', path: 'half.js', url: 'https://github.com/a/b/issues/2' } };
+  const report = writeReport('x', logOf([...noteLines('good', 'healed', healed), ...noteLines('b', 'error'), ...noteLines('c', 'flaky'), half]));
+  const rows = [...section(report, 'Verdicts').matchAll(/^\| `\w+` \| (\d+) \|/gm)].map(([, notes]) => Number(notes));
+  assert.equal(rows.reduce((total, notes) => total + notes, 0), 3);
+  assert.match(report, /^# 3 notes got a verdict \(1 error\)/);
 });
 
 describe('each part', () => {
@@ -133,7 +141,7 @@ describe('each part', () => {
     const late = logOf([...noteLines('good', 'healed', { ...healed, gate: waiting }), { noteId: 'good', role: 'gatekeeper', event: 'late_result', result: gate }]);
     assert.doesNotMatch(writeReport('x', late), /Look at the open pull request/);
     const retried = logOf([...noteLines('a', 'error'), { noteId: 'a', event: 'retry' }, ...noteLines('a', 'healed', healed)]);
-    assert.match(writeReport('x', retried), /^# 1 note was checked and 1 workaround/);
+    assert.match(writeReport('x', retried), /^# 1 note got a verdict \(0 errors\) and 1 workaround/);
   });
 
   test('it has the numbers of the clock', () => {
@@ -155,7 +163,7 @@ test('saveReport builds the same report again from the log alone', () => {
     mkdirSync(join(root, 'runs/night'), { recursive: true });
     writeFileSync(join(root, 'runs/night/night.jsonl'), lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
     const { file, firstLine } = saveReport(root, 'night');
-    assert.equal(firstLine, '# 1 note was checked and 1 workaround can come off');
+    assert.equal(firstLine, '# 1 note got a verdict (0 errors) and 1 workaround can come off');
     assert.equal(readFileSync(file, 'utf8'), writeReport('night', lines));
   } finally {
     rmSync(root, { recursive: true, force: true });
