@@ -44,6 +44,7 @@ async function publishFiles({ branch, files, title }: Proposal, signal: AbortSig
   const head = await readRef(branch, signal);
   if (await hasFiles(head ?? main!, files, signal)) return head;
 
+  await checkMayPush(signal);
   const parent = head ?? main!;
   const { tree } = await ghJson<{ tree: { sha: string } }>(`${REPO}/git/commits/${parent}`, { signal });
   const entries = Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }));
@@ -59,6 +60,15 @@ async function publishFiles({ branch, files, title }: Proposal, signal: AbortSig
   if (head === null) await gh(`${REPO}/git/refs`, { signal, body: { ref: `refs/heads/${branch}`, sha } });
   else await gh(`${REPO}/git/refs/heads/${branch}`, { signal, method: 'PATCH', body: { sha, force: false } });
   return sha;
+}
+
+/**
+ * Anyone can run the crew with a login of their own. GitHub can answer a write without the right to it with a bare 404,
+ * so this asks first and says what is wrong. When GitHub does not say, the write itself decides.
+ */
+async function checkMayPush(signal: AbortSignal | undefined): Promise<void> {
+  const { permissions } = await ghJson<{ permissions?: { push?: boolean } }>(REPO, { signal });
+  if (permissions?.push === false) throw new Error(`the login that gh uses has no right to push to ${OWN_REPO}`);
 }
 
 /** The newest commit of a branch of our own repo. Null when there is no such branch. */

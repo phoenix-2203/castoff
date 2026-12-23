@@ -160,6 +160,68 @@ describe('kill -9 after GitHub did it, before the crew could save that', () => {
   }
 });
 
+describe('someone without the right to push to our repo', () => {
+  const TO_REMOVER = STEPS.slice(0, STEPS.indexOf('branch'));
+  const args = ['run', '--rehearsal', '--notes', 'notes.json'];
+  const count = (effect: string) => world.effects().filter((line) => line === effect).length;
+  const noRight = 'the pull request could not be opened: the login that gh uses has no right to push to phoenix-2203/castoff';
+
+  beforeEach(() => {
+    rmSync(join(temp, 'world'), { recursive: true });
+    world = createFakeWorld(join(temp, 'world'), { mayPush: false });
+  });
+
+  /** What there must be at the end, whether the run was killed or not. */
+  const checkEnd = ({ code, output }: Finished) => {
+    assert.equal(code, 0, output);
+    assert.match(output, new RegExp(`second: healed[\\s\\S]*pull request: none, ${noRight}\\nstopped: all notes done\\n`));
+    // Every step but the question about the right was done once for each note.
+    assert.deepEqual(done().filter((name) => name !== 'rights'), [...TO_REMOVER, ...TO_REMOVER]);
+    const { refs, pulls } = readOwnRepo(join(temp, 'world'));
+    assert.deepEqual([refs, pulls], [{ main: 'c0' }, []]);
+
+    assert.equal(logs().length, 1);
+    const dir = join(root, 'runs', logs()[0]!);
+    const report = readFileSync(join(dir, 'morning.md'), 'utf8');
+    assert.match(report, /^# Rehearsal: 2 notes got a verdict \(0 errors\) and 2 workarounds can come off\n/);
+    for (const id of ['first', 'second']) {
+      assert.ok(existsSync(join(dir, 'probes', id, 'probe.mjs')));
+      assert.ok(existsSync(join(dir, 'probes', id, 'removal.patch')));
+      assert.match(report, new RegExp(`- \`${id}\` has no pull request: ${noRight}\\n`));
+    }
+    // It is not a limit, so nothing waits, and nothing is looked at again later.
+    const names = events().map(({ event }) => event);
+    for (const name of ['held_up', 'wait', 'late_result', 'step_failed']) assert.ok(!names.includes(name), name);
+  };
+
+  test('the run goes on, and the report says why there is no pull request', async () => {
+    checkEnd(await castoff(...args));
+    assert.equal(count('done rights'), 2);
+  });
+
+  /** When, the hold, the effect and how often it was there by then, and how often GitHub is asked in all. */
+  const kills: [string, () => string, string, number, number][] = [
+    ['before GitHub answers', () => world.holdFile('rights', 1), 'start rights', 1, 2],
+    ['after the answer, before the crew could save it', () => world.holdAfterFile('rights', 1), 'done rights', 1, 3],
+    ['in the next note', () => world.holdFile('issue', 2), 'start issue', 2, 2],
+  ];
+  for (const [when, hold, effect, times, asked] of kills) {
+    test(`kill -9 ${when}: the same command goes on, and does no finished step again`, async () => {
+      writeFileSync(hold(), '');
+      const { child, finished } = start(...args);
+      await until(effect, () => count(effect) === times);
+      killGroup(child);
+      await finished;
+      rmSync(hold());
+
+      const again = await castoff(...args);
+      assert.match(again.output, /continuing the last run\n/);
+      checkEnd(again);
+      assert.equal(count('done rights'), asked);
+    });
+  }
+});
+
 test('a new run has its own state, and does the notes again', async () => {
   assert.equal((await castoff('run', '--notes', 'notes.json', '--rehearsal')).code, 0);
   assert.match(logs()[0]!, /^rehearsal-/);

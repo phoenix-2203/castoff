@@ -15,8 +15,8 @@ let temp: string;
 let sonar: FakeSonar;
 let effects: () => string[];
 
-async function use(sonarSays: SonarPlan = ['OK']): Promise<void> {
-  const world = createFakeWorld(temp, { sonar: sonarSays });
+async function use(sonarSays: SonarPlan = ['OK'], mayPush = true): Promise<void> {
+  const world = createFakeWorld(temp, { sonar: sonarSays, mayPush });
   effects = () => world.effects().filter((line) => line.startsWith('done ')).map((line) => line.slice(5));
   process.env['PATH'] = world.path;
 }
@@ -59,6 +59,15 @@ describe('publish and merge', () => {
     await merge((await publish(proposal))!);
     assert.equal(await publish({ ...proposal, branch: 'castoff/later/n' }), null);
     assert.deepEqual(effects(), ['branch', 'pull', 'merge']);
+  });
+
+  test('without the right to push it says so and tries no write, unless there is nothing to write', async () => {
+    await use(['OK'], false);
+    await assert.rejects(publish(proposal), { message: 'the login that gh uses has no right to push to phoenix-2203/castoff' });
+    assert.deepEqual(effects(), ['rights']);
+    assert.deepEqual(readOwnRepo(temp).refs, { main: 'c0' });
+    assert.equal(await publish({ ...proposal, files: {} }), null);
+    assert.deepEqual(effects(), ['rights']);
   });
 
   test('a commit that is not the one that passed is never merged', async () => {

@@ -31,6 +31,8 @@ export interface FakeWorldOptions {
   wanted?: string;
   /** What SonarQube says about each commit in our own repo. */
   sonar?: SonarPlan;
+  /** Whether the login of gh has the right to push to our own repo. It has if not said. */
+  mayPush?: boolean;
   /** Versions of `buggy` with the day each came out. 1.0.0 and 2.0.0 if not said. */
   published?: Record<string, string>;
   /** The versions with the bug. Only 1.0.0 if not said. */
@@ -153,7 +155,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
 
   const gh = `${track}
     if (process.argv[2] === 'search') { console.log('[]'); process.exit(0); }
-    ${ownRepoGh(dir)}
+    ${ownRepoGh(dir, options.mayPush ?? true)}
     if (process.argv[3].includes('/issues/')) await step('issue', () => {});
     ${fakeGh({
       'repos/dep/buggy/issues/7': issue,

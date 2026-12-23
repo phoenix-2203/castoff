@@ -40,10 +40,23 @@ const planFor = (dir: string, commit: string) => {
   return plan[Number(commit.slice(1)) - 1] ?? plan.at(-1)!;
 };
 
-/** Source for the fake gh. It answers calls about our own repo and ends, and lets the rest through. Needs `fs` and `step`. */
-export function ownRepoGh(dir: string): string {
+/**
+ * Source for the fake gh. It answers calls about our own repo and ends, and lets the rest through. Needs `fs` and `step`.
+ * Without the right to push, asking for that right is a step, and every write is refused as GitHub does it.
+ */
+export function ownRepoGh(dir: string, mayPush: boolean): string {
   return `
     const own = 'repos/phoenix-2203/castoff/';
+    const mayPush = ${mayPush};
+    if (process.argv[3] === own.slice(0, -1)) {
+      const say = () => process.stdout.write(JSON.stringify({ permissions: { pull: true, push: mayPush } }));
+      mayPush ? say() : await step('rights', say);
+      process.exit(0);
+    }
+    if (!mayPush && process.argv[3].startsWith(own) && process.argv.includes('--method')) {
+      await step('refused', () => console.error('gh: Not Found (HTTP 404)'));
+      process.exit(1);
+    }
     if (process.argv[3].startsWith(own)) {
       const path = decodeURIComponent(process.argv[3].slice(own.length));
       const args = process.argv;

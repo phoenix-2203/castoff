@@ -86,6 +86,16 @@ One Omega workflow per note. Outer queue, one note at a time.
 - `--retry-errors` goes on with the last run and does the notes that ended in `error` again.
 - A lock stops two crews running at once. A lock left by a dead process is taken over.
 
+## Without the right to push here
+
+Anyone can clone this repo and run the crew with a `gh` login of their own. That login may read this repo, but not push to it.
+
+- Before its first write for a note, the Gatekeeper asks GitHub whether the login may push to this repo (`permissions.push`). When GitHub says no, it tries no write at all. It never makes a fork, and never pushes anywhere else.
+- The note keeps its verdict, its probe and its patch in `runs/<start time>/probes/<note>/`. The report says under "What needs you", and under the note, that the pull request could not be opened, and why.
+- It is not a limit, so nothing waits and nothing is tried again. Without a pull request there is no SonarQube result to wait for either. The run goes on with the next note.
+- The answer is saved like that of any other step. After a `kill -9` before that, the same command asks GitHub again and does no other finished step again. After it, that note is done.
+- When main already has the same probe and patch there is nothing to push, so the right does not matter.
+
 ## Night log
 
 `runs/<start time>/night.jsonl`: one JSON line per event, with an ISO time, note id, role, event and result. Never edited afterwards. Includes start, resume, every wait and its reason, a heartbeat every 5 minutes, and stop. Waiting time is reported separately from working time.
