@@ -26,7 +26,7 @@ interface Versions {
 }
 
 const VERDICTS: readonly Verdict[] = [
-  ...(['healed', 'still_broken', 'not_reproduced', 'flaky'] as const),
+  ...(['healed', 'still_broken', 'not_reproduced', 'could_not_tell', 'flaky'] as const),
   ...(['not_a_workaround', 'not_fixed_upstream', 'cannot_test', 'error'] as const),
 ];
 const NOT_RUN = "**The project's own tests were not run.**";
@@ -159,6 +159,7 @@ function notTested(stories: readonly Story[]): string[] {
   const add = (title: string, items: string[]) => {
     if (items.length > 0) parts.push(`### ${title}`, list(items));
   };
+  add('Our probe could not tell', because('could_not_tell'));
   add('Cannot be tested here', because('cannot_test'));
   add('Not a workaround', because('not_a_workaround'));
   add('Not fixed upstream', because('not_fixed_upstream'));

@@ -82,6 +82,7 @@ describe('each part', () => {
       logOf([
         ...noteLines('broke', 'error'),
         ...noteLines('browser', 'cannot_test'),
+        ...noteLines('unclear', 'could_not_tell'),
         ...noteLines('mention', 'not_a_workaround'),
         { noteId: 'half', event: 'note_start', result: { repo: 'o/r', path: 'half.js', url: 'https://github.com/a/b/issues/2' } },
         { noteId: 'half', role: 'reader', event: 'wait', result: { reason: 'usage or rate limit' } },
@@ -95,6 +96,8 @@ describe('each part', () => {
     assert.match(wrong, /Waited 1 time: usage or rate limit/);
     const untested = section(report, 'What was not tested');
     assert.match(untested, /Cannot be tested here\n\n- .*why browser/);
+    assert.match(untested, /Our probe could not tell\n\n- .*why unclear/);
+    assert.match(section(report, 'Verdicts'), /\| `could_not_tell` \| 1 \|/);
     assert.match(untested, /Started, but without a verdict\n\n- `o\/r`, `half\.js`/);
     assert.match(section(report, 'Verdicts'), /\| `cannot_test` \| 1 \|/);
   });

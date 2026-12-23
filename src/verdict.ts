@@ -2,6 +2,7 @@ export type Verdict =
   | 'healed'
   | 'still_broken'
   | 'not_reproduced'
+  | 'could_not_tell'
   | 'flaky'
   | 'not_a_workaround'
   | 'not_fixed_upstream'
@@ -80,11 +81,15 @@ function compareRuns({ old, current }: ProbeExitCodes): Decision {
     }
   }
 
+  // This comes first: a probe that does not work on one version says nothing, whatever it says on the other.
+  if (neverTold(old) || neverTold(current)) return { verdict: 'could_not_tell', reason: summary };
   if (disagree(old) || disagree(current)) return { verdict: 'flaky', reason: summary };
   if (old[0] !== 1) return { verdict: 'not_reproduced', reason: summary };
-  if (current[0] === 1) return { verdict: 'still_broken', reason: summary };
-  if (current[0] === 0) return { verdict: 'healed', reason: summary };
-  return { verdict: 'error', reason: `the probe could not tell on the current version: ${summary}` };
+  return { verdict: current[0] === 0 ? 'healed' : 'still_broken', reason: summary };
+}
+
+function neverTold(codes: readonly (number | null)[]): boolean {
+  return codes.every((code) => code === 2);
 }
 
 function disagree(codes: readonly (number | null)[]): boolean {

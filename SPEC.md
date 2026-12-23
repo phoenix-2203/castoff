@@ -24,7 +24,8 @@ A closed issue is only a hint. It proves nothing.
 |---|---|
 | `healed` | Old version exits 1, current version exits 0, three times each |
 | `still_broken` | Both versions exit 1 |
-| `not_reproduced` | The old version does not exit 1 |
+| `not_reproduced` | The old version exits 0: it really behaved well |
+| `could_not_tell` | The old version or the current one exits 2 three times: our probe did not work |
 | `flaky` | The three runs disagree |
 | `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
 | `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |

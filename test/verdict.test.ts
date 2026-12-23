@@ -22,13 +22,19 @@ describe('probe runs', () => {
     ['still_broken', [1, 1, 1], [1, 1, 1]],
     ['not_reproduced', [0, 0, 0], [0, 0, 0]],
     ['not_reproduced', [0, 0, 0], [1, 1, 1]],
-    ['not_reproduced', [2, 2, 2], [0, 0, 0]],
+    // Our probe did not work, which is not the same as a version that behaves well.
+    ['could_not_tell', [2, 2, 2], [0, 0, 0]],
+    ['could_not_tell', [2, 2, 2], [2, 2, 2]],
+    ['could_not_tell', [2, 2, 2], [0, 1, 0]],
+    ['could_not_tell', [1, 1, 1], [2, 2, 2]],
+    ['could_not_tell', [0, 0, 0], [2, 2, 2]],
+    ['flaky', [2, 1, 2], [0, 0, 0]],
     ['flaky', [1, 0, 1], [0, 0, 0]],
     ['flaky', [1, 1, 1], [0, 0, 1]],
     ['flaky', [1, 1, 1], [0, 2, 0]],
     ['flaky', [0, 0, 0], [0, 1, 0]],
     // Unknown is never counted as healed.
-    ['error', [1, 1, 1], [2, 2, 2]],
+    ['error', [2, 2, 2], [null, null, null]],
     ['error', [1, 1, 1], [0, null, 0]],
     ['error', [null, null, null], [0, 0, 0]],
     ['error', [1, 1, 1], [134, 134, 134]],
@@ -49,6 +55,13 @@ describe('probe runs', () => {
       triples.filter((current) => verdict(fixedIssue, { old, current }) === 'healed').map((current) => ({ old, current })),
     );
     assert.deepEqual(healed, [healedRuns]);
+  });
+
+  test('not_reproduced always means that the old version behaved well', () => {
+    const codes = [0, 1, 2];
+    const triples = codes.flatMap((a) => codes.flatMap((b) => codes.map((c) => [a, b, c])));
+    const olds = triples.filter((old) => triples.some((current) => verdict(fixedIssue, { old, current }) === 'not_reproduced'));
+    assert.deepEqual(olds, [[0, 0, 0]]);
   });
 
   test('a merged pull request can be healed', () => {
