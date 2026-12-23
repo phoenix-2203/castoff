@@ -1,0 +1,12 @@
+diff --git a/src/feed/discoverFeedsFromUrls.ts b/src/feed/discoverFeedsFromUrls.ts
+index 7d443f5..7f6c922 100644
+--- a/src/feed/discoverFeedsFromUrls.ts
++++ b/src/feed/discoverFeedsFromUrls.ts
+@@ -45,7 +45,6 @@ export async function discoverFeedsFromUrls(axios: Axios, baseUrl: string, paths
+ async function discoverFeedUrl(axios: Axios, url: string): Promise<DiscoveredFeed | undefined> {
+   const { data, status, headers, request } = await axios.get<string>(url, {
+     responseType: 'text',
+-    transformResponse: data => data, // Workaround for https://github.com/axios/axios/issues/907
+     headers: {
+       Accept: mimeTypes.join(', '),
+     },

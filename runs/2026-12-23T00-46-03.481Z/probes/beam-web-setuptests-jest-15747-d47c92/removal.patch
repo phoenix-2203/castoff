@@ -1,0 +1,43 @@
+diff --git a/apps/web/test/setupTests.ts b/apps/web/test/setupTests.ts
+index e5f1881..d1d10e4 100644
+--- a/apps/web/test/setupTests.ts
++++ b/apps/web/test/setupTests.ts
+@@ -6,14 +6,12 @@ SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Com
+ Please see LICENSE files in the repository root for full details.
+ */
+ 
+-import { env } from "node:process";
+ import "@testing-library/jest-dom";
+ import "blob-polyfill";
+ import { secureRandomString } from "matrix-js-sdk/src/randomstring";
+ import { mocked } from "jest-mock-vitest-adapter";
+ 
+ import { PredictableRandom } from "./test-utils/predictableRandom";
+-import * as rageshake from "../src/rageshake/rageshake";
+ 
+ declare global {
+     var IS_REACT_ACT_ENVIRONMENT: boolean;
+@@ -38,23 +36,6 @@ beforeEach(() => {
+     });
+ });
+ 
+-// Somewhat hacky workaround for https://github.com/jestjs/jest/issues/15747: if the GHA reporter is enabled,
+-// capture logs using the rageshake infrastructure, then dump them out after the test.
+-if (env["GITHUB_ACTIONS"] !== undefined) {
+-    beforeEach(async () => {
+-        await rageshake.init(/* setUpPersistence = */ false);
+-    });
+-
+-    afterEach(async () => {
+-        const logs = global.mx_rage_logger.flush(/* keeplogs = */ false);
+-        if (logs) {
+-            process.stderr.write(`::group::Console logs from test '${expect.getState().currentTestName}'\n\n`);
+-            process.stderr.write(logs);
+-            process.stderr.write("::endgroup::\n");
+-        }
+-    });
+-}
+-
+ // Very carefully enable the mocks for everything else in
+ // a specific order. We use this order to ensure we properly
+ // establish an application state that actually works.

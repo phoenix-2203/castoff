@@ -1,0 +1,21 @@
+diff --git a/core-web/libs/edit-content/src/test-setup.ts b/core-web/libs/edit-content/src/test-setup.ts
+index 6e7937f..a48b431 100644
+--- a/core-web/libs/edit-content/src/test-setup.ts
++++ b/core-web/libs/edit-content/src/test-setup.ts
+@@ -16,16 +16,8 @@ setupResizeObserverMock();
+ // Polyfill structuredClone for Jest/Node (used by host-folder-field store tree cloning)
+ globalThis.structuredClone ??= <T>(obj: T): T => JSON.parse(JSON.stringify(obj)) as T;
+ 
+-// Workaround for the following issue:
+-// https://github.com/jsdom/jsdom/issues/2177#issuecomment-1724971596
+ const originalConsoleError = console.error;
+-const jsDomCssError = 'Error: Could not parse CSS stylesheet';
+ console.error = (...params) => {
+-    // Check if any parameter contains the CSS error
+-    if (params.find((p) => p?.toString()?.includes(jsDomCssError))) {
+-        return;
+-    }
+-
+     // Check for XMLHttpRequest AggregateError from JSDOM
+     // This occurs when jsdom tries to load external resources (CSS, images, etc.)
+     const hasXmlHttpRequestError = params.some((p) => {

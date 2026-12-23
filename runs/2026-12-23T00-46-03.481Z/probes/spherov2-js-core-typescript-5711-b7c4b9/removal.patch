@@ -1,0 +1,33 @@
+diff --git a/lib/src/toys/core.ts b/lib/src/toys/core.ts
+index cc3006f..d495efd 100644
+--- a/lib/src/toys/core.ts
++++ b/lib/src/toys/core.ts
+@@ -4,7 +4,6 @@ import { factory } from '../commands';
+ import { factory as decodeFactory, number } from '../commands/decoder';
+ import {
+   DeviceId,
+-  DriveFlag,
+   ICommandWithRaw,
+   SensorCommandIds,
+ } from '../commands/types';
+@@ -13,7 +12,6 @@ import { toPromise } from '../utils';
+ import { Queue } from './queue';
+ import {
+   CharacteristicUUID,
+-  Stance,
+   SensorMaskValues,
+   SensorControlDefaults,
+   APIVersion,
+@@ -23,12 +21,6 @@ import { sensorValuesToRaw, flatSensorMask, parseSensorEvent } from './utils';
+ 
+ const coreDebug = debug('spherov2-core');
+ 
+-// WORKAROUND for https://github.com/Microsoft/TypeScript/issues/5711
+-export interface IReExport {
+-  a: Stance;
+-  b: DriveFlag;
+-}
+-
+ // TS workaround until 2.8 (not released), then ReturnType<factory>
+ export const commandsType = (false as true) && factory();
+ export const decodeType = (false as true) && decodeFactory((_) => null);

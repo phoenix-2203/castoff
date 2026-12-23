@@ -1,0 +1,32 @@
+diff --git a/src/components/CompareResults/loader.ts b/src/components/CompareResults/loader.ts
+index 83d09af..d504a13 100644
+--- a/src/components/CompareResults/loader.ts
++++ b/src/components/CompareResults/loader.ts
+@@ -226,11 +226,6 @@ async function fetchCompareResultsOnTreeherder({
+   return { results, failedFrameworkIds };
+ }
+ 
+-// This counter is incremented for each call of the loader. This allows the
+-// components to know when a new load happened and use it in keys.
+-// Essentially a workaround to https://github.com/remix-run/react-router/issues/11864
+-let generationCounter = 0;
+-
+ // This function is responsible for fetching the data from the URL. It's called
+ // by React Router DOM when the compare-results path is requested.
+ // It uses the URL parameters as inputs, and returns all the fetched data to the
+@@ -359,7 +354,6 @@ export async function getComparisonInformation(
+     newRepos,
+     frameworkIds,
+     view: compareView,
+-    generation: generationCounter++,
+     replicates,
+     testVersion,
+   };
+@@ -376,7 +370,6 @@ type DeferredLoaderData = {
+   newRepos: Repository['name'][];
+   frameworkIds: Framework['id'][];
+   view: typeof compareView;
+-  generation: number;
+   replicates: boolean;
+   testVersion: TestVersion;
+ };

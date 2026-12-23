@@ -1,0 +1,11 @@
+diff --git a/src/setupTests.ts b/src/setupTests.ts
+index 64835bd..0d52004 100644
+--- a/src/setupTests.ts
++++ b/src/setupTests.ts
+@@ -1,6 +1,5 @@
+ // react-testing-library renders your components to document.body,
+ // this adds jest-dom's custom assertions
+-// workaround: https://github.com/testing-library/jest-dom/issues/427#issuecomment-1110985202
+ import "@testing-library/jest-dom";
+ import createFetchMock from "vitest-fetch-mock";
+ import { vi } from "vitest";

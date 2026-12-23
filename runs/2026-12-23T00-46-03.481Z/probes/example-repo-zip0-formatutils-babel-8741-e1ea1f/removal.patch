@@ -1,0 +1,89 @@
+diff --git a/packages/yarnpkg-core/sources/formatUtils.ts b/packages/yarnpkg-core/sources/formatUtils.ts
+index 66d12fe..d93fbda 100644
+--- a/packages/yarnpkg-core/sources/formatUtils.ts
++++ b/packages/yarnpkg-core/sources/formatUtils.ts
+@@ -15,49 +15,41 @@ import {Descriptor, Locator, Ident, PackageExtension, PackageExtensionType} from
+ 
+ export {stripAnsi};
+ 
+-// We have to workaround a TS bug:
+-// https://github.com/microsoft/TypeScript/issues/35329
+-//
+-// We also can't use const enum because Babel doesn't support them:
+-// https://github.com/babel/babel/issues/8741
+-//
+-export const Type = {
+-  NO_HINT: `NO_HINT`,
+-
+-  ID: `ID`,
+-
+-  NULL: `NULL`,
+-
+-  SCOPE: `SCOPE`,
+-  NAME: `NAME`,
+-  RANGE: `RANGE`,
+-  REFERENCE: `REFERENCE`,
+-
+-  NUMBER: `NUMBER`,
+-  PATH: `PATH`,
+-  URL: `URL`,
+-  ADDED: `ADDED`,
+-  REMOVED: `REMOVED`,
+-  CODE: `CODE`,
+-  INSPECT: `INSPECT`,
+-
+-  DURATION: `DURATION`,
+-  SIZE: `SIZE`,
+-  SIZE_DIFF: `SIZE_DIFF`,
+-
+-  IDENT: `IDENT`,
+-  DESCRIPTOR: `DESCRIPTOR`,
+-  LOCATOR: `LOCATOR`,
+-  RESOLUTION: `RESOLUTION`,
+-  DEPENDENT: `DEPENDENT`,
+-  PACKAGE_EXTENSION: `PACKAGE_EXTENSION`,
+-  SETTING: `SETTING`,
+-
+-  MARKDOWN: `MARKDOWN`,
+-  MARKDOWN_INLINE: `MARKDOWN_INLINE`,
+-} as const;
+-
+-export type Type = keyof typeof Type;
++export const enum Type {
++  NO_HINT = `NO_HINT`,
++
++  ID = `ID`,
++
++  NULL = `NULL`,
++
++  SCOPE = `SCOPE`,
++  NAME = `NAME`,
++  RANGE = `RANGE`,
++  REFERENCE = `REFERENCE`,
++
++  NUMBER = `NUMBER`,
++  PATH = `PATH`,
++  URL = `URL`,
++  ADDED = `ADDED`,
++  REMOVED = `REMOVED`,
++  CODE = `CODE`,
++  INSPECT = `INSPECT`,
++
++  DURATION = `DURATION`,
++  SIZE = `SIZE`,
++  SIZE_DIFF = `SIZE_DIFF`,
++
++  IDENT = `IDENT`,
++  DESCRIPTOR = `DESCRIPTOR`,
++  LOCATOR = `LOCATOR`,
++  RESOLUTION = `RESOLUTION`,
++  DEPENDENT = `DEPENDENT`,
++  PACKAGE_EXTENSION = `PACKAGE_EXTENSION`,
++  SETTING = `SETTING`,
++
++  MARKDOWN = `MARKDOWN`,
++  MARKDOWN_INLINE = `MARKDOWN_INLINE`,
++}
+ 
+ export enum Style {
+   BOLD = 1 << 1,

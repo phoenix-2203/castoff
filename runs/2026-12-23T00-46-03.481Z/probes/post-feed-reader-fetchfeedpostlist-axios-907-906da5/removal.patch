@@ -1,0 +1,12 @@
+diff --git a/src/feed/fetchFeedPostList.ts b/src/feed/fetchFeedPostList.ts
+index 282422a..0403db3 100644
+--- a/src/feed/fetchFeedPostList.ts
++++ b/src/feed/fetchFeedPostList.ts
+@@ -20,7 +20,6 @@ const mimeTypes = [
+ export async function fetchFeedPostList(axios: Axios, feedUrl: string, type?: string): Promise<PostList> {
+   const { data, headers } = await axios.get<string>(feedUrl, {
+     responseType: 'text',
+-    transformResponse: data => data, // Workaround for https://github.com/axios/axios/issues/907
+     headers: {
+       Accept: mimeTypes.join(', '),
+     },

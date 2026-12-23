@@ -1,0 +1,14 @@
+diff --git a/packages/ros1/src/mock/MockXmlRpc.ts b/packages/ros1/src/mock/MockXmlRpc.ts
+index b4465e4..9a85f77 100644
+--- a/packages/ros1/src/mock/MockXmlRpc.ts
++++ b/packages/ros1/src/mock/MockXmlRpc.ts
+@@ -85,8 +85,7 @@ export class XmlRpcClientMock {
+         if (nodeName === "/turtlesim") {
+           return [1, "node api", "http://localhost:39211/"];
+         }
+-        // workaround for https://github.com/typescript-eslint/typescript-eslint/issues/10632
+-        return [-1, `unknown node [${nodeName as string}]`, ""];
++        return [-1, `unknown node [${nodeName}]`, ""];
+       }
+       case "lookupService": {
+         const serviceName = args[1];
