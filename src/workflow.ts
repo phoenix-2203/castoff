@@ -23,7 +23,7 @@ import type {
 } from '@future-agi/omega-core';
 import { asPlainText, merge, publish } from './gatekeeper.ts';
 import type { Proposal, Publication } from './gatekeeper.ts';
-import { readCurrentVersion, readIssue, readPublishDates, readSource } from './historian.ts';
+import { readCurrentVersion, readHelperVersion, readIssue, readPublishDates, readSource } from './historian.ts';
 import type { LinkedIssue, Source } from './historian.ts';
 import type { NightLog } from './night-log.ts';
 import type { Note } from './notes.ts';
@@ -106,6 +106,21 @@ export interface GateOutcome {
   isLate: boolean;
 }
 
+/** What an earlier run has of a note, so that it can start at the Judge. */
+export interface SavedProbe {
+  probe: string;
+  /** What the Reader answered then. */
+  reading: string;
+  /** The commit the note was read at then. Null for the default branch. */
+  commit: string | null;
+  /** The versions the project had at that commit, and what they were read from. */
+  current: string;
+  extraPackages: Record<string, string>;
+  currentFrom: Record<string, string>;
+  /** The probe has had its one repair, or the try at one. */
+  hadRepair: boolean;
+}
+
 interface Published {
   /** Null when main already had the files, or when there was a problem. */
   publication: Publication | null;
@@ -126,7 +141,9 @@ interface Outputs {
     currentFrom: Record<string, string>;
   };
   prover: { probe: string };
-  judge: Judged;
+  /** Instead of the Prover, when an earlier run has the probe. */
+  saved_probe: { probe: string };
+  judge: Judged & { repairIsDue: boolean };
   second_try: { probe: string | null; says: string };
   judge_again: Judged;
   remover: { patch: string | null; remarks: string };
@@ -160,8 +177,11 @@ const READER_MS = 5 * 60_000;
 const PROVER_MS = 10 * 60_000;
 const REMOVER_MS = 10 * 60_000;
 
-/** Runs one note's workflow, or continues it from the last saved step. */
-export async function runNote(note: Note, context: CrewContext): Promise<NoteResult> {
+/**
+ * Runs one note's workflow, or continues it from the last saved step. With a saved probe there is no Reader and no
+ * Prover before the Judge.
+ */
+export async function runNote(note: Note, context: CrewContext, saved: SavedProbe | null = null): Promise<NoteResult> {
   const { root, workDir, store, log } = context;
   const clocks = new NoteClocks({ workMs: context.noteMs, waitMs: context.noteWaitMs, signal: context.signal });
   const { signal } = clocks;
@@ -250,6 +270,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   };
 
   const reader = createReader();
+  const probeStep = saved === null ? 'prover' : 'saved_probe';
   const workflow = defineWorkflow({
     id: 'castoff-note',
     name: 'Castoff note',
@@ -257,28 +278,41 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       inputStep('note'),
       step('issue', 'historian', async () => {
         const issue = await readIssue(note.url, signal);
-        const source = await readSource(note, signal);
+        const source = await readSource(note, signal, saved?.commit ?? 'HEAD');
         const { kind, state, stateReason, merged, openedAt, fixedAt } = issue;
         return {
-          output: { issue, source, readerPrompt: readerPrompt(note, issue, source) },
+          output: { issue, source, readerPrompt: saved === null ? readerPrompt(note, issue, source) : '' },
           summary: { kind, state, stateReason, merged, openedAt, fixedAt, commit: source.commit },
         };
       }),
-      agentStep('reader', reader, { inputFrom: 'nodes.issue.content.readerPrompt' }),
+      ...(saved === null ? [agentStep('reader', reader, { inputFrom: 'nodes.issue.content.readerPrompt' })] : []),
       step('versions', 'historian', async ({ issue: { issue, source }, reader: answer }) => {
-        const output = await lookUpVersions(note.repo, issue, source, parseReading(answer), signal);
-        const { reading, versions, extraPackages, currentFrom, decision } = output;
+        const reading = parseReading(saved?.reading ?? answer);
+        const output = await lookUpVersions({ repo: note.repo, issue, source, reading, saved }, signal);
+        const { versions, extraPackages, currentFrom, decision } = output;
         const { below = [], above = [], ...firstTwo } = versions ?? {};
         const summary = { packageName: reading.packageName, versions: firstTwo, more: { below, above }, extraPackages, currentFrom };
-        return { output, summary: { ...summary, decision: decision && { ...decision } } };
+        const before = saved === null ? {} : { reading: saved.reading };
+        return { output, summary: { ...summary, ...before, decision: decision && { ...decision } } };
       }),
-      step('prover', 'prover', async ({ issue: { issue }, versions: { reading } }) => {
-        const subject = { ...reading, packageName: reading.packageName!, issue };
-        const probe = await writeProbe(subject, probeFile, { workDir, timeoutMs: PROVER_MS, signal });
-        return { output: { probe }, summary: relative(root, probeFile) };
+      saved === null
+        ? step('prover', 'prover', async ({ issue: { issue }, versions: { reading } }) => {
+            const subject = { ...reading, packageName: reading.packageName!, issue };
+            const probe = await writeProbe(subject, probeFile, { workDir, timeoutMs: PROVER_MS, signal });
+            return { output: { probe }, summary: relative(root, probeFile) };
+          })
+        : step('saved_probe', 'judge', async () => {
+            await saveFile(probeFile, saved.probe);
+            return { output: { probe: saved.probe }, summary: relative(root, probeFile) };
+          }),
+      step('judge', 'judge', async (done) => {
+        const { output, summary } = await judge(done.versions, firstProbe(done));
+        const repairIsDue = output.decision.verdict === 'could_not_tell' && saved?.hadRepair !== true;
+        return { output: { ...output, repairIsDue }, summary };
       }),
-      step('judge', 'judge', ({ versions, prover: { probe } }) => judge(versions, probe)),
-      step('second_try', 'prover', async ({ issue: { issue }, versions: { reading, versions }, prover: { probe }, judge: { said } }) => {
+      step('second_try', 'prover', async (done) => {
+        const { issue: { issue }, versions: { reading, versions }, judge: { said } } = done;
+        const probe = firstProbe(done);
         const subject = { ...reading, packageName: reading.packageName!, issue };
         const { old, current, below, above } = versions!;
         const { runA, printed } = mixRuns(said, [old, current, ...below, ...above]);
@@ -338,13 +372,11 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
     ],
     edges: [
       workflowEdge('note', 'issue'),
-      workflowEdge('issue', 'reader'),
-      workflowEdge('reader', 'versions'),
-      workflowEdge('versions', 'prover', { condition: { path: 'output.content.decision', truthy: false } }),
-      workflowEdge('versions', 'result', { condition: { path: 'output.content.decision', truthy: true } }),
-      workflowEdge('prover', 'judge'),
+      ...(saved === null ? [workflowEdge('issue', 'reader'), workflowEdge('reader', 'versions')] : [workflowEdge('issue', 'versions')]),
+      ...either('versions', { path: 'output.content.decision', truthy: true }, 'result', probeStep),
+      workflowEdge(probeStep, 'judge'),
       workflowEdge('judge', 'remover', { condition: { path: 'output.content.decision.verdict', equals: 'healed' } }),
-      workflowEdge('judge', 'second_try', { condition: { path: 'output.content.decision.verdict', equals: 'could_not_tell' } }),
+      workflowEdge('judge', 'second_try', { condition: { path: 'output.content.repairIsDue', truthy: true } }),
       workflowEdge('judge', 'result', { kind: 'fallback' }),
       ...either('second_try', { path: 'output.content.probe', truthy: true }, 'judge_again', 'result'),
       ...either('judge_again', { path: 'output.content.decision.verdict', equals: 'healed' }, 'remover', 'result'),
@@ -397,9 +429,14 @@ function either(from: string, condition: AgentWorkflowCondition, then: string, o
   return [workflowEdge(from, then, { condition }), workflowEdge(from, otherwise, { condition: { ...condition, not: true } })];
 }
 
+/** From the Prover, or from the run that is rechecked. */
+function firstProbe({ prover, saved_probe: saved }: Partial<Outputs>): string {
+  return (prover ?? saved)!.probe;
+}
+
 /** The probe that gave the verdict: the repaired one when there was a second try. */
-function lastProbe({ prover, second_try: second }: Outputs): string {
-  return second?.probe ?? prover.probe;
+function lastProbe(done: Outputs): string {
+  return done.second_try?.probe ?? firstProbe(done);
 }
 
 function lastJudged({ judge, judge_again: again }: Partial<Outputs>): Judged {
@@ -437,23 +474,37 @@ async function proposalFor(
   return { branch: `castoff/${run}/${note.id}`, files, title, body: body.join('\n\n') };
 }
 
-async function lookUpVersions(
-  repo: string,
-  issue: LinkedIssue,
-  source: Source,
-  reading: Reading,
-  signal: AbortSignal,
-): Promise<Outputs['versions']> {
+interface VersionQuestion {
+  repo: string;
+  issue: LinkedIssue;
+  source: Source;
+  reading: Reading;
+  saved: SavedProbe | null;
+}
+
+async function lookUpVersions({ repo, issue, source, reading, saved }: VersionQuestion, signal: AbortSignal): Promise<Outputs['versions']> {
   const { kind, state, stateReason, merged } = issue;
   const facts = { kind, state, stateReason, merged, link: reading.link, cannotTest: reading.cannotTest };
   const decided = decideFromFacts(facts);
   if (decided !== null) return { facts, reading, decision: decided, versions: null, extraPackages: {}, currentFrom: {} };
 
   const packageName = reading.packageName!;
+  const plan = async (current: string) => {
+    const dates = { openedAt: issue.openedAt, fixedAt: issue.fixedAt! };
+    return planVersions(await readPublishDates(packageName, signal), dates, current);
+  };
+  if (saved !== null) {
+    const { extraPackages, currentFrom } = saved;
+    return { facts, reading, decision: null, versions: await plan(saved.current), extraPackages, currentFrom };
+  }
+
   const exact: Record<string, string> = {};
   const currentFrom: Record<string, string> = {};
   for (const name of [packageName, ...reading.extraPackages]) {
-    const current = await readCurrentVersion(repo, source, name, signal);
+    let current = await readCurrentVersion(repo, source, name, signal);
+    const isNamed = source.manifests.some(({ wanted }) => Object.hasOwn(wanted, name));
+    // Never for the package under test: a guess there would say something about another version than the project uses.
+    if ('problem' in current && name !== packageName && !isNamed) current = await readHelperVersion(name, signal);
     if ('problem' in current) {
       const untestable = { ...facts, cannotTest: current.problem };
       return { facts: untestable, reading, decision: decideFromFacts(untestable), versions: null, extraPackages: {}, currentFrom };
@@ -462,9 +513,7 @@ async function lookUpVersions(
     currentFrom[name] = current.from;
   }
   const { [packageName]: current, ...extraPackages } = exact;
-  const dates = { openedAt: issue.openedAt, fixedAt: issue.fixedAt! };
-  const versions = planVersions(await readPublishDates(packageName, signal), dates, current!);
-  return { facts, reading, decision: null, versions, extraPackages, currentFrom };
+  return { facts, reading, decision: null, versions: await plan(current!), extraPackages, currentFrom };
 }
 
 /** The newest saved run of a note, if it has one. */

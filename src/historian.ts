@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { satisfies } from 'semver';
 import { gh, ghJson } from './github.ts';
 import { assertPackageName, npmEnv } from './judge.ts';
 import { listLockedVersions, LOCKFILES, readLockedVersion } from './lockfile.ts';
@@ -65,8 +66,9 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
   };
 }
 
-export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: AbortSignal): Promise<Source> {
-  const { sha: commit } = await ghJson<{ sha: string }>(`repos/${note.repo}/commits/HEAD`, { signal });
+/** At the newest commit of the default branch, or at the given one. */
+export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: AbortSignal, at = 'HEAD'): Promise<Source> {
+  const { sha: commit } = await ghJson<{ sha: string }>(`repos/${note.repo}/commits/${at}`, { signal });
   const readFile = (path: string, optional = false) => gh(contentsPath(note.repo, path, commit), { signal, raw: true, optional });
 
   const text = (await readFile(note.path))!;
@@ -190,6 +192,31 @@ export async function readVersionsInRange(packageName: string, range: string, si
   if (result.output.includes('No match found for version')) return [];
   throw npmError(`npm view ${spec}`, result.output);
 }
+
+/** Where the version of a helper comes from, for the log and the report. */
+export const HELPER = 'a helper, not from the project';
+
+/**
+ * For an extra package that the project does not name: its highest stable version that runs on our own Node. The project
+ * does not use it, so nothing about the project is said with it.
+ */
+export async function readHelperVersion(packageName: string, signal?: AbortSignal): Promise<CurrentVersion> {
+  assertPackageName(packageName);
+  const result = await npmView([`${packageName}@>=0.0.0`, 'version', 'engines.node'], signal);
+  const problem = `no stable version of ${packageName} on npm runs on our Node ${process.versions.node}`;
+  if (result.exitCode !== 0) {
+    if (/No match found for version|\bE404\b/.test(result.output)) return { problem };
+    throw npmError(`npm view ${packageName}`, result.output);
+  }
+  // npm gives only the version when no version says which Node it needs, and no list when there is just one.
+  const found = [JSON.parse(result.stdout) as HelperVersion | HelperVersion[]].flat();
+  const versions = found.map((one) => (typeof one === 'string' ? { version: one } : one));
+  const runsHere = versions.filter(({ 'engines.node': node }) => typeof node !== 'string' || satisfies(process.versions.node, node));
+  const version = highestStable(runsHere.map((one) => one.version));
+  return version === undefined ? { problem } : { version, from: HELPER };
+}
+
+type HelperVersion = string | { version: string; 'engines.node'?: unknown };
 
 async function npmView(args: readonly string[], signal: AbortSignal | undefined): Promise<RunResult> {
   const home = await mkdtemp(join(tmpdir(), 'castoff-npm-'));

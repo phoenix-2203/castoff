@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { readCurrentVersion, readIssue, readPublishDates, readSource } from '../src/historian.ts';
+import { readCurrentVersion, readHelperVersion, readIssue, readPublishDates, readSource } from '../src/historian.ts';
 import { decideFromFacts } from '../src/verdict.ts';
 import { WaitError } from '../src/waiting.ts';
 import { fakeGh, installFakes } from './fakes.ts';
@@ -174,6 +174,36 @@ describe('readCurrentVersion', () => {
     await assert.rejects(read('react'), WaitError);
     use({ gh: fakeGh({}), npm: `console.error('npm error code E429'); process.exit(1);` });
     await assert.rejects(read('react'), WaitError);
+  });
+});
+
+describe('readHelperVersion', () => {
+  const from = 'a helper, not from the project';
+  const answer = async (found: unknown) => {
+    use({ npm: `console.log(${JSON.stringify(JSON.stringify(found))})` });
+    return readHelperVersion('helper');
+  };
+  const needs = (version: string, node: string) => ({ version, 'engines.node': node });
+
+  test('is the highest stable one that runs on our Node, whatever order npm has', async () => {
+    const found = [needs('1.0.0', '>=4'), needs('3.0.0', '>=999'), needs('2.10.0', '>=18 || ^4'), needs('2.9.0', '>=18'), needs('4.0.0-rc.1', '>=18')];
+    assert.deepEqual(await answer(found), { version: '2.10.0', from });
+    assert.deepEqual(await answer([needs('1.0.0', '>=999'), { version: '1.1.0' }]), { version: '1.1.0', from });
+  });
+
+  test('reads what npm says when no version names a Node, or when there is one version', async () => {
+    assert.deepEqual(await answer(['1.0.0', '1.1.0', '1.0.1']), { version: '1.1.0', from });
+    assert.deepEqual(await answer('1.0.0'), { version: '1.0.0', from });
+    assert.deepEqual(await answer(needs('1.0.0', '>=18')), { version: '1.0.0', from });
+  });
+
+  test('says so when there is none, and waits for a lost network', async () => {
+    const problem = `no stable version of helper on npm runs on our Node ${process.versions.node}`;
+    assert.deepEqual(await answer([needs('1.0.0', '>=999')]), { problem });
+    use({ npm: `console.error('npm error code E404'); process.exit(1)` });
+    assert.deepEqual(await readHelperVersion('helper'), { problem });
+    use({ npm: `console.error('npm error code ENOTFOUND'); process.exit(1)` });
+    await assert.rejects(readHelperVersion('helper'), WaitError);
   });
 });
 

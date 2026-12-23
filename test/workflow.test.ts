@@ -335,7 +335,19 @@ const decidedEarly: [string, FakeWorldOptions, string, RegExp][] = [
   ['unmerged', { issue: { pull_request: { merged_at: null } } }, 'not_fixed_upstream', /without merging/],
   ['needs a browser', { reading: { cannotTest: 'needs a browser', packageName: null } }, 'cannot_test', /needs a browser/],
   ['current version is not from npm', { wanted: 'github:o/buggy' }, 'cannot_test', /package\.json asks for buggy "github:o\/buggy"/],
-  ['extra package is not in the project', { reading: { extraPackages: ['helper'] } }, 'cannot_test', /asks for helper/],
+  [
+    'the project names the extra package, but not a version from npm',
+    { reading: { extraPackages: ['helper'] }, alsoWanted: { helper: 'github:o/helper' } },
+    'cannot_test',
+    /asks for helper "github:o\/helper"/,
+  ],
+  [
+    'no version of the extra package runs on our Node',
+    { reading: { extraPackages: ['helper'] }, helper: [{ version: '1.0.0', 'engines.node': '>=999' }] },
+    'cannot_test',
+    /no stable version of helper on npm runs on our Node/,
+  ],
+  ['the project does not name the package under test', { reading: { packageName: 'unnamed' } }, 'cannot_test', /asks for unnamed/],
 ];
 for (const [name, options, verdict, reason] of decidedEarly) {
   test(`decided without a probe: ${name}`, async () => {
@@ -345,6 +357,24 @@ for (const [name, options, verdict, reason] of decidedEarly) {
     assert.ok(!stepsDone().includes('prover'));
   });
 }
+
+test('an extra package that the project does not name is a helper, the same one for every version', async () => {
+  const probe = `import { readFileSync } from 'node:fs';
+    import buggy from 'buggy';
+    console.log(readFileSync('package.json', 'utf8'));
+    process.exit(buggy.broken ? 1 : 0);`;
+  const helper = [{ version: '7.0.0', 'engines.node': '>=18' }, { version: '8.0.0', 'engines.node': '>=999' }];
+  const result = await runIn({ reading: { extraPackages: ['helper', 'known'] }, alsoWanted: { known: '1.2.3' }, helper, probe });
+  assert.equal(result.verdict, 'healed');
+  const looked = events().find(({ event, result: said }) => event === 'step_done' && said.currentFrom !== undefined).result;
+  assert.deepEqual(looked.extraPackages, { helper: '7.0.0', known: '1.2.3' });
+  assert.deepEqual(looked.currentFrom, { buggy: 'package.json', helper: 'a helper, not from the project', known: 'package.json' });
+  const installed = events().filter(({ event }) => event === 'version_tested').map(({ result: { said } }) => JSON.parse(said).dependencies);
+  assert.deepEqual(installed, [
+    { buggy: '1.0.0', helper: '7.0.0', known: '1.2.3' },
+    { buggy: '2.0.0', helper: '7.0.0', known: '1.2.3' },
+  ]);
+});
 
 test('the log says where the current version came from', async () => {
   assert.equal((await runIn({ wanted: '^2.0.0' })).verdict, 'healed');

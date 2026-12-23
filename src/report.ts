@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describeClock, readClock } from './clock.ts';
 import type { ClockReport, LogLine } from './clock.ts';
 import { asPlainText } from './gatekeeper.ts';
+import { HELPER } from './historian.ts';
 import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
 import type { Review } from './review-log.ts';
 import { readRun } from './runs.ts';
@@ -224,17 +225,20 @@ const ANSWERS = {
 };
 
 /** Goes after what is said about a note. Empty in logs from before more than two versions were tried. */
-function describeTried({ result }: Story): string {
+function describeTried({ result, versions: looked }: Story): string {
   const tested = result?.tested ?? [];
   if (tested.length === 0) return '';
+  const helpers = Object.entries(looked?.extraPackages ?? {}).filter(([name]) => looked!.currentFrom[name] === HELPER);
+  const beside = helpers.map(([name, version]) => `, each together with ${code(`${name} ${version}`)} (${HELPER})`).join('');
   const versions = tested.map(({ version, exitCodes }) => `${code(version)} ${exitCodes === null ? 'could not be installed' : ANSWERS[readAnswer(exitCodes)]}`);
-  return `. Versions tried: ${versions.join(', ')}`;
+  return `. Versions tried: ${versions.join(', ')}${beside}`;
 }
 
 function describeExtras({ versions }: Story): string[] {
   const extras = Object.entries(versions?.extraPackages ?? {});
   if (extras.length === 0) return [];
-  const named = extras.map(([name, version]) => `${code(`${name} ${version}`)} (read from ${plain(versions!.currentFrom[name] ?? 'an unknown place')})`);
+  const describeSource = (from = 'an unknown place') => (from === HELPER ? HELPER : `read from ${plain(from)}`);
+  const named = extras.map(([name, version]) => `${code(`${name} ${version}`)} (${describeSource(versions!.currentFrom[name])})`);
   return [`Tested together with ${named.join(', ')}`];
 }
 

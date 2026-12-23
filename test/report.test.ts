@@ -74,6 +74,16 @@ describe('each part', () => {
     assert.match(report, /Tested together with `react-dom 19\.0\.0` \(read from yarn\.lock\)/);
   });
 
+  test('a helper is never said to be from the project', () => {
+    const looked = { packageName: 'react', extraPackages: { jsdom: '28.1.0' }, currentFrom: { react: 'package.json', jsdom: 'a helper, not from the project' } };
+    const tested = [{ version: '18.0.0', install: 'normal', exitCodes: [1, 1, 1], problem: null }];
+    const lines = [...noteLines('good', 'healed', healed, looked), ...noteLines('broken', 'still_broken', { tested }, looked)];
+    const proven = section(writeReport('x', logOf(lines)), 'What is proven');
+    assert.match(proven, /- Tested together with `jsdom 28\.1\.0` \(a helper, not from the project\)\n/);
+    assert.match(proven, /`18\.0\.0` has the bug, each together with `jsdom 28\.1\.0` \(a helper, not from the project\)/);
+    assert.doesNotMatch(proven, /read from a helper/);
+  });
+
   test('what needs a person is listed', () => {
     const open = { ...gate, merged: false, says: 'SonarQube failed it, also after one repair' };
     const needs = section(

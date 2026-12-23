@@ -34,6 +34,10 @@ export interface FakeWorldOptions {
   broken?: readonly string[];
   /** Versions that npm cannot install. */
   notInstallable?: readonly string[];
+  /** What npm has of any other package: a version, or a list with the Node that each one needs. */
+  helper?: unknown;
+  /** More of what the project's package.json asks for. */
+  alsoWanted?: Record<string, string>;
   /** npm refuses the current version unless it gets --legacy-peer-deps. */
   peerConflict?: boolean;
   /** Fake Tirion fails its first call with this message. */
@@ -120,7 +124,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
   const time = options.published ?? { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
   const npm = `${track}
     if (process.argv[2] === 'view' && process.argv[3] !== 'buggy') {
-      console.log('"2.0.0"');
+      console.log(${JSON.stringify(JSON.stringify(options.helper ?? '2.0.0'))});
     } else if (process.argv[2] === 'view') {
       await step('versions', () => console.log(${JSON.stringify(JSON.stringify({ time, versions: Object.keys(time) }))}));
     } else {
@@ -148,7 +152,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       'repos/dep/buggy/issues/7': issue,
       'repos/o/project/commits/HEAD': { sha: 'abc' },
       [`repos/o/project/contents/${FILE}?ref=abc`]: SOURCE,
-      'repos/o/project/contents/package.json?ref=abc': JSON.stringify({ devDependencies: { buggy: options.wanted ?? '2.0.0' } }),
+      'repos/o/project/contents/package.json?ref=abc': JSON.stringify({ devDependencies: { ...options.alsoWanted, buggy: options.wanted ?? '2.0.0' } }),
     })}`;
 
   return {

@@ -15,7 +15,7 @@ A closed issue is only a hint. It proves nothing.
 ## Words
 
 - **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
-- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for every version that is tested.
+- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for every version that is tested. **Helper:** an extra package that the project does not name, such as jsdom for a bug in a component. It gets the highest stable version that says it runs on our own Node, and the log and the report call it "a helper, not from the project". The package under test is never a helper.
 - **Old version:** a version with a lower number than the current one. The first one that is tried is the highest stable version published before the issue was closed, which can turn out to be newer than the current one. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range. A package that no `package.json` names counts when the lockfile holds exactly one version of it, and the log and the report say so.
 
 ## Verdicts
@@ -30,7 +30,7 @@ A closed issue is only a hint. It proves nothing.
 | `flaky` | No pair of versions gave a clear answer, because the three runs disagree |
 | `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
 | `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |
-| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or neither the lockfile nor the range gives the current version |
+| `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or neither the lockfile nor the range gives the current version of the package under test, or of an extra package that the project does name. Also when no version of a helper runs on our Node |
 | `error` | Something broke. Say what |
 
 Unknown is never counted as healed.
@@ -98,7 +98,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
 
 ## Reviews of the patches
 
