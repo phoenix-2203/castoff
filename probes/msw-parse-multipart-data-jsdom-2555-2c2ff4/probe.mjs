@@ -1,42 +1,44 @@
-import jsdom from 'jsdom';
-import { couldNotTell, sleep } from './probe-kit.mjs';
+import jsdom from "jsdom";
+import { couldNotTell, sleep } from "./probe-kit.mjs";
 
-const CONTENT = 'héllo blob';
+const EXPECTED = "hello blob";
 
-const { window } = new jsdom.JSDOM('<!DOCTYPE html>');
-const blob = new window.Blob([CONTENT], { type: 'text/plain' });
+const { window } = new jsdom.JSDOM("<!doctype html><p>probe</p>");
+const blob = new window.Blob(["hello ", "blob"], { type: "text/plain" });
 
-// Setup check: the blob holds the content, as read through the older FileReader API.
-const viaReader = await new Promise((resolve, reject) => {
-  const reader = new window.FileReader();
-  reader.onload = () => resolve(reader.result);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsText(blob);
-});
-if (viaReader !== CONTENT) {
-  couldNotTell(`FileReader read ${JSON.stringify(viaReader)} from the blob`);
+// Setup: the blob must really hold the contents, as seen through FileReader.
+const reader = new window.FileReader();
+reader.readAsText(blob);
+await sleep(1000);
+if (blob.size !== EXPECTED.length || reader.result !== EXPECTED) {
+  couldNotTell(`setup failed: size=${blob.size}, FileReader result=${JSON.stringify(reader.result)}`);
 }
 
-// The action: call blob.text(). Without the method this would be a TypeError.
-const methodType = typeof blob.text;
-const returned = methodType === 'function' ? blob.text() : undefined;
-const returnedPromise = typeof returned?.then === 'function';
-
-// Always wait the full time; the text stays undefined if the promise has not resolved by then.
-const waited = sleep(1500);
-const text = returnedPromise ? await Promise.race([returned, waited]) : undefined;
-await waited;
-
-console.log('typeof blob.text:', methodType);
-console.log('returned a promise:', returnedPromise);
-console.log('resolved with:', JSON.stringify(text));
-
-if (methodType === 'undefined' && typeof blob.text === 'undefined') {
-  console.log('Bug present: blob.text is not a function');
-  process.exit(1);
+// The bug: blob.text is missing, so calling it throws a TypeError.
+let returned;
+let thrown;
+try {
+  returned = blob.text();
+} catch (error) {
+  thrown = error;
 }
-if (returnedPromise && text === CONTENT) {
-  console.log('Bug absent: blob.text() resolved with the blob contents');
+await sleep(1500);
+
+console.log(`typeof blob.text: ${typeof blob.text}`);
+if (thrown) {
+  console.log(`blob.text() threw: ${thrown}`);
+  if (typeof blob.text === "undefined") {
+    console.log("bug present: Blob does not implement text()");
+    process.exit(1);
+  }
+  couldNotTell("blob.text exists but calling it threw", thrown);
+}
+
+const isPromise = typeof returned?.then === "function";
+const text = await Promise.race([returned, sleep(3000)]); // undefined if it never settles
+console.log(`blob.text() returned a promise: ${isPromise}, value: ${JSON.stringify(text)}`);
+if (isPromise && text === EXPECTED) {
+  console.log("bug absent: blob.text() resolved with the contents");
   process.exit(0);
 }
-couldNotTell('blob.text exists but did not resolve with the blob contents');
+couldNotTell("blob.text() exists but did not resolve with the contents");
