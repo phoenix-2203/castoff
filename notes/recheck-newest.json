@@ -1,0 +1,26 @@
+[
+  {
+    "id": "lxdhub-app-controller-spec-jest-1377-2d6828",
+    "repo": "erickeller/lxdhub",
+    "path": "packages/api/src/app.controller.spec.ts",
+    "text": "workaround for async error catching\nhttps://github.com/facebook/jest/issues/1377",
+    "url": "https://github.com/facebook/jest/issues/1377",
+    "rank": 10
+  },
+  {
+    "id": "lxdhub-image-service-spec-jest-1377-e2b0a8",
+    "repo": "erickeller/lxdhub",
+    "path": "packages/api/src/image/image.service.spec.ts",
+    "text": "workaround for async error catching\nhttps://github.com/facebook/jest/issues/1377",
+    "url": "https://github.com/facebook/jest/issues/1377",
+    "rank": 10
+  },
+  {
+    "id": "tezland-react-app-setuptests-jsdom-2555-aa014a",
+    "repo": "tz1and/tezland-react-app",
+    "path": "src/setupTests.ts",
+    "text": "Workaround for Blob.arrayBuffer not being in jsdom: https://github.com/jsdom/jsdom/issues/2555#issuecomment-1076466677",
+    "url": "https://github.com/jsdom/jsdom/issues/2555",
+    "rank": 0
+  }
+]

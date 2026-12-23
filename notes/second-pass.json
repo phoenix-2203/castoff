@@ -1,0 +1,402 @@
+[
+  {
+    "id": "father-dev-test-jest-6034-76a7db",
+    "repo": "umijs/father",
+    "path": "tests/dev.test.ts",
+    "text": "workaround for watch config file change in jest\nref:\n- https://github.com/facebook/jest/issues/6034\n- https://github.com/umijs/umi-next/blob/e46748deab90807c8504dfe11f3bb554f4f27ac3/packages/core/src/config/config.ts#L172\nTODO: remove this when umi ready",
+    "url": "https://github.com/facebook/jest/issues/6034",
+    "rank": 13
+  },
+  {
+    "id": "father-config-test-jest-6034-31618a",
+    "repo": "umijs/father",
+    "path": "tests/config.test.ts",
+    "text": "workaround for watch config file change in jest\nref:\n- https://github.com/facebook/jest/issues/6034\n- https://github.com/umijs/umi-next/blob/e46748deab90807c8504dfe11f3bb554f4f27ac3/packages/core/src/config/config.ts#L172\nTODO: remove this when umi ready",
+    "url": "https://github.com/facebook/jest/issues/6034",
+    "rank": 13
+  },
+  {
+    "id": "hyperview-assets-transformer-jest-2663-4b1f4d",
+    "repo": "Instawork/hyperview",
+    "path": "hyperview/test/assets-transformer.ts",
+    "text": "This file is a workaround mentioned here:\nhttps://github.com/facebook/jest/issues/2663#issuecomment-317109798",
+    "url": "https://github.com/facebook/jest/issues/2663",
+    "rank": 13
+  },
+  {
+    "id": "azure-sdk-for-js-index-typescript-eslint-10899-76950a",
+    "repo": "Azure/azure-sdk-for-js",
+    "path": "common/tools/eslint-plugin-azure-sdk/src/configs/index.ts",
+    "text": "Type assertion helper to work around type incompatibilities between\ntypescript-eslint's FlatConfig types and ESLint core's defineConfig types\nSee: https://github.com/typescript-eslint/typescript-eslint/issues/10899\n\nWraps a configuration object to be used as a config argument.\n\n@typeParam T - The type of the configuration object\n@param config - The configuration object to wrap\n@returns The configuration cast as `never`\n\n@remarks\nThe cast to `never` is used as a workaround for type incompatibilities between\ndifferent versions of ESLint config types or between flat config and legacy config formats.\nSince `never` is the bottom type in TypeScript (assignable to any type), casting to `never`\neffectively bypasses the type checker, allowing the config to be passed to functions\nthat may expect slightly different type signatures without causing compilation errors.",
+    "url": "https://github.com/typescript-eslint/typescript-eslint/issues/10899",
+    "rank": 13
+  },
+  {
+    "id": "opentelemetry-js-tree-shaking-test-webpack-18242-48f555",
+    "repo": "open-telemetry/opentelemetry-js",
+    "path": "api/test/tree-shaking/tree-shaking.test.ts",
+    "text": "direct webpack to use unionfs for file input\nneeds workaround from https://github.com/webpack/webpack/issues/18242#issuecomment-2018116985 since webpack 5.91.0",
+    "url": "https://github.com/webpack/webpack/issues/18242",
+    "rank": 13
+  },
+  {
+    "id": "jest-inlinesnapshots-prettier-3150-be7af4",
+    "repo": "jestjs/jest",
+    "path": "packages/jest-snapshot/src/InlineSnapshots.ts",
+    "text": "Workaround for https://github.com/prettier/prettier/issues/3150",
+    "url": "https://github.com/prettier/prettier/issues/3150",
+    "rank": 13
+  },
+  {
+    "id": "react-scroll-paralla-createnodemock-react-7740-acf5f5",
+    "repo": "jscottsmith/react-scroll-parallax",
+    "path": "src/testUtils/createNodeMock.ts",
+    "text": "Workaround for refs\nSee https://github.com/facebook/react/issues/7740",
+    "url": "https://github.com/facebook/react/issues/7740",
+    "rank": 13
+  },
+  {
+    "id": "uniforms-randomids-react-4000-1909ec",
+    "repo": "vazco/uniforms",
+    "path": "packages/uniforms/src/randomIds.ts",
+    "text": "Workaround for SSR\nhttps://github.com/vazco/uniforms/issues/40\nhttps://github.com/facebook/react/issues/4000",
+    "url": "https://github.com/facebook/react/issues/4000",
+    "rank": 13
+  },
+  {
+    "id": "kubernetes-monitor-exec-jest-9341-3a622d",
+    "repo": "snyk/kubernetes-monitor",
+    "path": "test/helpers/exec.ts",
+    "text": "It seems like there is an issue with Jest where changes to process.env are not persisted through\ncalls to child_process.exec(). This causes env vars like KUBECONFIG to be lost and to fail our tests.\nFor now use this wrapper to explicitly pass process.env as a workaround.\nhttps://github.com/facebook/jest/issues/9341\nhttps://github.com/facebook/jest/issues/9264\nhttps://snyk.slack.com/archives/CLW30N31V/p1612860708027800?thread_ts=1612856703.026500&cid=CLW30N31V",
+    "url": "https://github.com/facebook/jest/issues/9341",
+    "rank": 12
+  },
+  {
+    "id": "requestpolicy-set-typescript-10853-f28bb8",
+    "repo": "RequestPolicyContinued/requestpolicy",
+    "path": "src/content/lib/classes/set.ts",
+    "text": "Workaround class for TypeScript error\nUncaught TypeError: Constructor Set requires 'new'\nwhen targeting es5\nsee e.g. https://github.com/Microsoft/TypeScript/issues/10853",
+    "url": "https://github.com/Microsoft/TypeScript/issues/10853",
+    "rank": 12
+  },
+  {
+    "id": "pro-editor-schema-typescript-3496-9bc756",
+    "repo": "ant-design/pro-editor",
+    "path": "src/types/schema.ts",
+    "text": "Workaround for infinite type recursion\nhttps://github.com/Microsoft/TypeScript/issues/3496#issuecomment-128553540",
+    "url": "https://github.com/Microsoft/TypeScript/issues/3496",
+    "rank": 12
+  },
+  {
+    "id": "design-system-builde-use-radio-react-18591-b4d242",
+    "repo": "UgnisSoftware/design-system-builder",
+    "path": "src/components/Radio/src/use-radio.ts",
+    "text": "This is a workaround for React Concurrent Mode issue https://github.com/facebook/react/issues/18591. Remove once it's fixed.",
+    "url": "https://github.com/facebook/react/issues/18591",
+    "rank": 12
+  },
+  {
+    "id": "designsystemet-utilities-react-10135-1e4a52",
+    "repo": "digdir/designsystemet",
+    "path": "packages/react/src/components/Combobox/utilities.ts",
+    "text": "Workaround from https://github.com/equinor/design-system/blob/develop/packages/eds-utils/src/utils/setReactInputValue.ts\nReact ignores 'dispathEvent' on input/textarea, see https://github.com/facebook/react/issues/10135",
+    "url": "https://github.com/facebook/react/issues/10135",
+    "rank": 12
+  },
+  {
+    "id": "fastify-type-provide-zod-to-json-zod-4750-329680",
+    "repo": "turkerdev/fastify-type-provider-zod",
+    "path": "src/zod-to-json.ts",
+    "text": "The uri option only allows customizing the base path of the `$ref`, and it automatically appends a path to it.\nAs a workaround, we set a placeholder that looks something like this.\n@see https://github.com/colinhacks/zod/issues/4750",
+    "url": "https://github.com/colinhacks/zod/issues/4750",
+    "rank": 12
+  },
+  {
+    "id": "cli-core-config-zod-454-77c2de",
+    "repo": "code-pushup/cli",
+    "path": "packages/models/src/lib/core-config.ts",
+    "text": "Add refinements to coreConfigSchema\nworkaround for zod issue: https://github.com/colinhacks/zod/issues/454",
+    "url": "https://github.com/colinhacks/zod/issues/454",
+    "rank": 12
+  },
+  {
+    "id": "schema-generator-zod-4353-a3ea56",
+    "repo": "traversable/schema",
+    "path": "packages/zod-test/src/generator.ts",
+    "text": "Can't use numeric values when generating `z.enum` without a workaround for this issue:\nhttps://github.com/colinhacks/zod/issues/4353",
+    "url": "https://github.com/colinhacks/zod/issues/4353",
+    "rank": 12
+  },
+  {
+    "id": "keyboard-testing-lib-index-test-jest-1224-d7a4c0",
+    "repo": "Grunet/keyboard-testing-library",
+    "path": "test/index.test.ts",
+    "text": "Incomplete workaround for Jest not allowing a way to reset JSDOM between tests in the same file (see https://github.com/facebook/jest/issues/1224)",
+    "url": "https://github.com/facebook/jest/issues/1224",
+    "rank": 11
+  },
+  {
+    "id": "tmdb-api-index-spec-jest-6434-55e332",
+    "repo": "Saeris/tmdb-api",
+    "path": "src/__TEST__/index.spec.ts",
+    "text": "Dumb workaround for Jimp because of dynamic dependency loading in this file:\nhttps://github.com/jtlapp/gifwrap/blob/da9b9ca6f3261f3d06ba1d101059463774ddd12c/src/gifcodec.js#L6-L8\nFor solution, see: https://github.com/facebook/jest/issues/6434#issuecomment-689083905\nAlso referencing: https://stackoverflow.com/questions/67178109/jest-throwing-reference-error-about-an-import-inside-a-node-modules-dependency",
+    "url": "https://github.com/facebook/jest/issues/6434",
+    "rank": 11
+  },
+  {
+    "id": "reef-knot-styledwrapper-styled-components-115-055165",
+    "repo": "lidofinance/reef-knot",
+    "path": "packages/ui-lido-legacy/src/ui-react/utils/styledWrapper.ts",
+    "text": "Styled Components v5 has issues with ESM modules:\nhttps://github.com/styled-components/styled-components/issues/115\nhttps://github.com/rollup/rollup/issues/4438\nIt can be solved by using Styled Components v6, which is in beta ATM\nBut it will be better to stop using styled-components at all.\nThis is a temporary workaround, which seems to work well.",
+    "url": "https://github.com/styled-components/styled-components/issues/115",
+    "rank": 11
+  },
+  {
+    "id": "reflexy-styledreflexywebpack-webpack-13957-1f8a9b",
+    "repo": "vladzdev/reflexy",
+    "path": "src/styled/StyledReflexyWebpackPlugin.ts",
+    "text": "Workaround for webpack v5.49.0+: https://github.com/webpack/webpack/issues/13957",
+    "url": "https://github.com/webpack/webpack/issues/13957",
+    "rank": 11
+  },
+  {
+    "id": "veda-ui-use-async-error-react-14981-80a52d",
+    "repo": "team-odsi/veda-ui",
+    "path": "packages/veda-ui/src/utils/use-async-error.ts",
+    "text": "React's api getDerivedStateFromError that we are using to throw an error in\nBlockErrorBoundary doesn't catch async errors. To catch async errors we use\nthis workaround - it works if an error is thrown in useState hook. More in\nthis thread: https://github.com/facebook/react/issues/14981",
+    "url": "https://github.com/facebook/react/issues/14981",
+    "rank": 11
+  },
+  {
+    "id": "fuesim-digital-main-immer-557-673acc",
+    "repo": "hpi-sam/fuesim-digital",
+    "path": "frontend/src/main.ts",
+    "text": "WORKAROUND for immer.js esm (see https://github.com/immerjs/immer/issues/557)\nUse `as any` as node typings are not available here",
+    "url": "https://github.com/immerjs/immer/issues/557",
+    "rank": 11
+  },
+  {
+    "id": "forum-api-password-hash-bcrypt-jest-11019-7b74ef",
+    "repo": "rauf-21/forum-api",
+    "path": "src/infrastructures/security/password-hash-bcrypt.test.ts",
+    "text": "This is a workaround around this issue https://github.com/jestjs/jest/issues/11019.\nThe solution is taken from this comment https://github.com/aelbore/esbuild-jest/issues/26#issuecomment-893763840",
+    "url": "https://github.com/jestjs/jest/issues/11019",
+    "rank": 10
+  },
+  {
+    "id": "gadgets-workaround-jest-4545-2738f6",
+    "repo": "jmquigley/gadgets",
+    "path": "bin/workaround.ts",
+    "text": "This is a workaround shim for React 16 and running jest test cases\nWithout this shim the following warning message occurs:\n\nWarning: React depends on requestAnimationFrame. Make sure that you load a polyfill in older browsers. http://fb.me/react-polyfills\nhttps://github.com/facebook/jest/issues/4545\n\nThis is loaded as part of the jest configuration within package.json.  It is\naddd to the \"setupFiles\" which are executed before each test file in\npackage.json\n\n...\n\"setupFiles\": [\n\"<rootDir>/bin/workaround.js\",\n],\n...",
+    "url": "https://github.com/facebook/jest/issues/4545",
+    "rank": 10
+  },
+  {
+    "id": "pyrus-test-utils-jest-5785-a07f1f",
+    "repo": "ubiq/pyrus",
+    "path": "jest_config/test-utils.ts",
+    "text": "Remove console.error when we expect toThrow.\nHelps prevent error logs blowing up as a result of expecting an error to be thrown,\nwhen using a library (such as enzyme)\nhttps://github.com/facebook/jest/issues/5785#issuecomment-769475904\n\n@param func Function that you would normally pass to `expect(func).toThrow()`",
+    "url": "https://github.com/facebook/jest/issues/5785",
+    "rank": 10
+  },
+  {
+    "id": "bunbun-useid-webpack-14814-3dd363",
+    "repo": "andrew-yangy/bunbun",
+    "path": "packages/mui-utils/src/useId/useId.ts",
+    "text": "downstream bundlers may remove unnecessary concatenation, but won't remove toString call -- Workaround for https://github.com/webpack/webpack/issues/14814",
+    "url": "https://github.com/webpack/webpack/issues/14814",
+    "rank": 10
+  },
+  {
+    "id": "ts-bicycle-formatresult-prettier-3823-1f5778",
+    "repo": "bicyclejs/ts-bicycle",
+    "path": "src/formatResult.ts",
+    "text": "run prettier until it stabalises\nworkaround for https://github.com/prettier/prettier/issues/3823",
+    "url": "https://github.com/prettier/prettier/issues/3823",
+    "rank": 10
+  },
+  {
+    "id": "cdk-cloudfront-auth-axios-axios-3219-a77673",
+    "repo": "capralifecycle/cdk-cloudfront-auth",
+    "path": "src/handlers/util/axios.ts",
+    "text": "Workaround for https://github.com/axios/axios/issues/3219\n<reference lib=\"dom\" />",
+    "url": "https://github.com/axios/axios/issues/3219",
+    "rank": 10
+  },
+  {
+    "id": "pam-stillingsok-googletranslateworka-react-11538-8e62f1",
+    "repo": "navikt/pam-stillingsok",
+    "path": "src/app/_common/googleTranslateWorkaround/googleTranslateWorkaround.ts",
+    "text": "React og Google Translate (h\u00f8yreklikk og velg Oversett til engelsk), men ogs\u00e5 andre plugins etc,\nbruker samme DOM i nettleseren.\nVi har sett en del bugs hvor det er sannsynlig at jobbs\u00f8ker bruker Google Translate.\nN\u00e5r Google Translate oversetter, s\u00e5 endres samme DOM som ogs\u00e5 React bruker, og det hender at React kr\u00e6sjer.\n\nDette er en workaround for \u00e5 unng\u00e5 dette. Les mer her:\nhttps://github.com/facebook/react/issues/11538#issuecomment-417504600",
+    "url": "https://github.com/facebook/react/issues/11538",
+    "rank": 10
+  },
+  {
+    "id": "site-frontend-components-react-5517-43bc8e",
+    "repo": "gsoldatov/site_frontend",
+    "path": "src/util/components.ts",
+    "text": "Returns true, if any component in `children` will render anything.\nhttps://github.com/facebook/react/issues/5517#issuecomment-2056832956\n\nNOTE: `child.type(child.props)` does not work for some SUIR components due to props being read-only.\nA possible workaround is to add a <div> wrapper in such cases.",
+    "url": "https://github.com/facebook/react/issues/5517",
+    "rank": 10
+  },
+  {
+    "id": "waku-client-react-33937-eff079",
+    "repo": "arhoads76/waku",
+    "path": "packages/waku/src/minimal/client.ts",
+    "text": "HACK: This is only for a workaround.\nhttps://github.com/facebook/react/issues/33937",
+    "url": "https://github.com/facebook/react/issues/33937",
+    "rank": 10
+  },
+  {
+    "id": "react-boilerplate-lazyimport-react-14603-40c95e",
+    "repo": "Lokicoule/react-boilerplate",
+    "path": "src/utils/lazyImport.ts",
+    "text": "@description This function is a workaround in order to be able to use lazy imports with named exports.\n@issue https://github.com/facebook/react/issues/14603#issuecomment-726551598\n@param factory A function that returns a promise that resolves to an object with the named exports.\n@param name The name of the named export.\n@returns An object with the named export as a lazy component.\n@example\nconst { MyComponent } = lazyImport(() => import(\"./MyComponent\"), \"MyComponent\");",
+    "url": "https://github.com/facebook/react/issues/14603",
+    "rank": 10
+  },
+  {
+    "id": "fastify-type-provide-zod-to-json-zod-4281-32dff0",
+    "repo": "marcalexiei/fastify-type-provider-zod",
+    "path": "src/zod-to-json.ts",
+    "text": "Unfortunately, at the time of writing, there is no way to generate a schema with `$ref`\nusing `toJSONSchema` and a zod schema.\n\nAs a workaround, we create a zod registry containing only the specific schema we want to convert.\n\n@see https://github.com/colinhacks/zod/issues/4281",
+    "url": "https://github.com/colinhacks/zod/issues/4281",
+    "rank": 10
+  },
+  {
+    "id": "markdownee-canonical-json-schem-zod-4134-f8f590",
+    "repo": "markdownee/markdownee",
+    "path": "packages/schema/src/canonical-json-schema.ts",
+    "text": "Workaround for https://github.com/colinhacks/zod/issues/4134 \u2014 `io:'input'`\nstill emits defaulted fields in `required`. Drop any whose property carries\na `default`.",
+    "url": "https://github.com/colinhacks/zod/issues/4134",
+    "rank": 10
+  },
+  {
+    "id": "vette-tracker-typehelpers-zod-831-a7bdec",
+    "repo": "amchappell9/vette-tracker",
+    "path": "src/utils/typeHelpers.ts",
+    "text": "A helper to workaround issues with creating a union of literals in Zod from a\nmapped constant.\n\nhttps://github.com/colinhacks/zod/issues/831#issuecomment-1773734131\n@param literals\n@returns",
+    "url": "https://github.com/colinhacks/zod/issues/831",
+    "rank": 10
+  },
+  {
+    "id": "markdownee-to-apify-schema-zod-4134-748e25",
+    "repo": "markdownee/markdownee",
+    "path": "packages/schema/src/apify/to-apify-schema.ts",
+    "text": "Workaround for https://github.com/colinhacks/zod/issues/4134 \u2014 `io: 'input'`\nstill emits defaulted fields in `required`. Drop any required entry whose\nproperty carries a `default` keyword.",
+    "url": "https://github.com/colinhacks/zod/issues/4134",
+    "rank": 10
+  },
+  {
+    "id": "chesslines-index-zod-4458-2d1069",
+    "repo": "mao-sz/chesslines",
+    "path": "packages/zodSchemas/src/index.ts",
+    "text": "Hacky way around validating UUID type.\nIdeally should use zod.uuidv4() but this is intentionally inferred as `string`\nSee https://github.com/colinhacks/zod/issues/4458#issuecomment-2900223508\n\nBut it's not yet possible in TS to exclude literals from `string` itself e.g. string not Colour\nSo `Colour | string` just collapses to `string`.\nBut then that poses problems with the RepertoireFolders type which specifically needs a 'w' and 'b' key,\nwhile additional string keys (UUIDs) are optional.\n\nI can either use an annoyingly narrow UUID template literal type\nor use `string` and zod.uuidv4() for runtime validation, and deal with casting\nin useRepertoire.ts due to potentially missing 'w' | 'b' keys that I cannot specify to be narrowed out.\n\nWith a custom UUID type, early returning on 'w' | 'b' narrows the ID type to UUID.\nWith just `string`, the guard clause does not narrow anything, and the resulting ID type is still `string`\nThat then leads to only { [key: string]: RepertoireFolder }\nwhich then errors due to potentially missing 'w' or 'b'.\n\nAnnoying. Probably a workaround somewhere and if I find one, I may return to this.",
+    "url": "https://github.com/colinhacks/zod/issues/4458",
+    "rank": 10
+  },
+  {
+    "id": "highcharts-test-utils-jsdom-918-b49278",
+    "repo": "highcharts/highcharts",
+    "path": "test/ts-node-unit-tests/test-utils.ts",
+    "text": "jsdom does not compute layout and does not implement `SVGElement.getBBox`\n(see: https://github.com/jsdom/jsdom/issues/918).\nLong story short, `Axis.setScale` marks the axis dirty on every redraw.\nCharts are then permanently dirty, and any work a change avoids is invisible\nto the benchmarks (eg isDirty optimizations).\n\nThis is workaround from `highcharts-jsdom` utility,\nhttps://github.com/highcharts/highcharts-jsdom\nIt provides just enough information to get Highcharts to render text boxes\ncorrectly, and is not intended to work like a general getBBox implementation.",
+    "url": "https://github.com/jsdom/jsdom/issues/918",
+    "rank": 8
+  },
+  {
+    "id": "auth0-nuxt-vitest-config-nuxt-34739-f5ab22",
+    "repo": "auth0/auth0-nuxt",
+    "path": "packages/auth0-nuxt/vitest.config.ts",
+    "text": "Workaround for Nuxt adding 'import' to SSR resolve conditions, which breaks CJS/ESM interop.\nSee: https://github.com/nuxt/nuxt/pull/34739\nSee: https://github.com/vitest-dev/vitest/issues/10012#issuecomment-4149566016",
+    "url": "https://github.com/nuxt/nuxt/pull/34739",
+    "rank": 7
+  },
+  {
+    "id": "gracemark-quote-core-next-js-76881-9f73cb",
+    "repo": "pradhankukiran/gracemark-quote",
+    "path": "package/src/core.ts",
+    "text": "try running side effects outside of _shims/index to workaround https://github.com/vercel/next.js/issues/76881",
+    "url": "https://github.com/vercel/next.js/issues/76881",
+    "rank": 6
+  },
+  {
+    "id": "lobbystack-dom-translation-guar-react-11538-dd9a0e",
+    "repo": "lobbystack/lobbystack",
+    "path": "apps/admin/src/lib/dom-translation-guard.ts",
+    "text": "Page translation (Chrome's, for one) moves the page's text nodes into <font>\nelements. When React later removes such a node, or inserts before it, the\nnode's parent is no longer the one React knows, the DOM call throws\nNotFoundError and the page falls to the error screen. This skips a removal of\nsuch a node, and inserts before the <font> that now holds it, so the new node\nstill lands where React meant; it warns once either way. It's the workaround from React issue 11538:\nhttps://github.com/facebook/react/issues/11538#issuecomment-417504600\n\nComponents still keep text in elements of their own; this is the backstop.",
+    "url": "https://github.com/facebook/react/issues/11538",
+    "rank": 6
+  },
+  {
+    "id": "hubai-desktop-webpack-config-main-mqtt-js-1233-ee26e1",
+    "repo": "gethubai/hubai-desktop",
+    "path": ".erb/configs/webpack.config.main.prod.ts",
+    "text": "Temp workaround to fix https://github.com/mqttjs/MQTT.js/issues/1233",
+    "url": "https://github.com/mqttjs/MQTT.js/issues/1233",
+    "rank": 5
+  },
+  {
+    "id": "maskbook-webpack-config-webpack-cli-1955-907163",
+    "repo": "davidsoft318/Maskbook",
+    "path": "packages/maskbook/webpack.config.ts",
+    "text": "Workaround of https://github.com/webpack/webpack-cli/issues/1955",
+    "url": "https://github.com/webpack/webpack-cli/issues/1955",
+    "rank": 5
+  },
+  {
+    "id": "bud-dom-runtime-svelte-6584-b57dd3",
+    "repo": "livebud/bud",
+    "path": "package/viewer/svelte/dom_runtime.ts",
+    "text": "Workaround to prevent the inline components from throwing.\nIssue: https://github.com/sveltejs/svelte/issues/6584",
+    "url": "https://github.com/sveltejs/svelte/issues/6584",
+    "rank": 3
+  },
+  {
+    "id": "umai-web-parsing-test-jest-12183-db9284",
+    "repo": "NoelDeMartin/umai",
+    "path": "src/utils/web-parsing.test.ts",
+    "text": "Workaround for https://github.com/facebook/jest/issues/12183",
+    "url": "https://github.com/facebook/jest/issues/12183",
+    "rank": 1
+  },
+  {
+    "id": "umai-index-test-jest-12183-6bec10",
+    "repo": "NoelDeMartin/umai",
+    "path": "src/framework/forms/index.test.ts",
+    "text": "Workaround for https://github.com/facebook/jest/issues/12183",
+    "url": "https://github.com/facebook/jest/issues/12183",
+    "rank": 1
+  },
+  {
+    "id": "umai-cookbookservice-test-jest-12183-bafb89",
+    "repo": "NoelDeMartin/umai",
+    "path": "src/services/CookbookService.test.ts",
+    "text": "Workaround for https://github.com/facebook/jest/issues/12183",
+    "url": "https://github.com/facebook/jest/issues/12183",
+    "rank": 1
+  },
+  {
+    "id": "one-game-gameidpassturnqueryv-jest-14874-e97511",
+    "repo": "notaphplover/one-game",
+    "path": "packages/backend/apps/game/backend-game-application/src/games/application/handlers/GameIdPassTurnQueryV1Handler.spec.ts",
+    "text": "Ugly workaround until https://github.com/jestjs/jest/issues/14874 is provided in jest@30",
+    "url": "https://github.com/jestjs/jest/issues/14874",
+    "rank": 0
+  },
+  {
+    "id": "kubernetes-monitor-exec-jest-9341-a9a618",
+    "repo": "khulnasoft/kubernetes-monitor",
+    "path": "helpers/exec.ts",
+    "text": "It seems like there is an issue with Jest where changes to process.env are not persisted through\ncalls to child_process.exec(). This causes env vars like KUBECONFIG to be lost and to fail our tests.\nFor now use this wrapper to explicitly pass process.env as a workaround.\nhttps://github.com/facebook/jest/issues/9341\nhttps://github.com/facebook/jest/issues/9264\nhttps://khulnasoft.slack.com/archives/CLW30N31V/p1612860708027800?thread_ts=1612856703.026500&cid=CLW30N31V",
+    "url": "https://github.com/facebook/jest/issues/9341",
+    "rank": 0
+  },
+  {
+    "id": "stilt-index-jest-11434-8e0b23",
+    "repo": "madkingsag/stilt",
+    "path": "packages/util/src/index.ts",
+    "text": "`sequential` option is a workaround due to a bug when using Jest with native ES Modules\nSee https://github.com/facebook/jest/issues/11434",
+    "url": "https://github.com/facebook/jest/issues/11434",
+    "rank": 0
+  }
+]
