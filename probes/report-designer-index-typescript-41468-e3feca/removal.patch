@@ -1,0 +1,64 @@
+diff --git a/desktop/src/main/index.ts b/desktop/src/main/index.ts
+index d4a316e..de2a7d6 100644
+--- a/desktop/src/main/index.ts
++++ b/desktop/src/main/index.ts
+@@ -17,17 +17,12 @@ const gotTheLock = app.requestSingleInstanceLock()
+ if (!gotTheLock) {
+   app.quit()
+ } else {
+-  /**
+-   * Workaround for TypeScript bug
+-   * @see https://github.com/microsoft/TypeScript/issues/41468#issuecomment-727543400
+-   */
+-  const env = import.meta.env
+-  console.log('env', env)
++  console.log('env', import.meta.env)
+ 
+   setMenu()
+ 
+   // Install "Vue.js devtools BETA"
+-  if (env.MODE === 'development') {
++  if (import.meta.env.MODE === 'development') {
+     require('electron-debug')()
+     app
+       .whenReady()
+@@ -49,8 +44,8 @@ if (!gotTheLock) {
+       show: false,
+       webPreferences: {
+         preload: join(__dirname, '../preload/index.cjs.js'),
+-        contextIsolation: env.MODE !== 'test', // Spectron tests can't work with contextIsolation: true
+-        enableRemoteModule: env.MODE === 'test', // Spectron tests can't work with enableRemoteModule: false
++        contextIsolation: import.meta.env.MODE !== 'test', // Spectron tests can't work with contextIsolation: true
++        enableRemoteModule: import.meta.env.MODE === 'test', // Spectron tests can't work with enableRemoteModule: false
+         nodeIntegration: true,
+         webSecurity: false
+       }
+@@ -64,8 +59,8 @@ if (!gotTheLock) {
+      * `file://../renderer/index.html` for production and test
+      */
+     const URL =
+-      env.MODE === 'development'
+-        ? env.VITE_DEV_SERVER_URL
++      import.meta.env.MODE === 'development'
++        ? import.meta.env.VITE_DEV_SERVER_URL
+         : format({
+             protocol: 'file',
+             pathname: join(__dirname, '../renderer/index.html'),
+@@ -95,7 +90,7 @@ if (!gotTheLock) {
+       ipc.close()
+     })
+ 
+-    if (env.MODE === 'development') {
++    if (import.meta.env.MODE === 'development') {
+       mainWindow.webContents.openDevTools()
+     }
+ 
+@@ -138,7 +133,7 @@ if (!gotTheLock) {
+   })
+ 
+   // Auto-updates
+-  // if (env.MODE !== 'development') {
++  // if (import.meta.env.MODE !== 'development') {
+   app
+     .whenReady()
+     .then(() => autoUpdater.checkForUpdatesAndNotify())
