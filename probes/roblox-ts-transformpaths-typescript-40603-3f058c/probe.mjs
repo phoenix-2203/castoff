@@ -1,77 +1,106 @@
+// Are type-only imports/exports still elided after a custom transformer
+// updates their declarations with factory.update{Import,Export}Declaration?
 import ts from 'typescript';
 import { couldNotTell, sleep } from './probe-kit.mjs';
 
-if (typeof ts?.createProgram !== 'function' || typeof ts.factory?.updateImportDeclaration !== 'function') {
-  couldNotTell('this typescript has no createProgram / node factory API');
-}
-
 const files = {
-  '/a.ts': `export type A = string;\n`,
-  '/index.ts': `import { A } from './a'\nexport { A } from './a'\n`,
+  '/a.ts': 'export type A = string;\n',
+  '/index.ts': 'import { A } from "./a";\nexport { A } from "./a";\n',
+};
+const options = {
+  target: ts.ScriptTarget.ESNext,
+  module: ts.ModuleKind.ESNext,
+  noLib: true,
+  types: [],
+};
+const host = {
+  fileExists: (name) => name in files,
+  readFile: (name) => files[name],
+  getSourceFile: (name, languageVersion) =>
+    name in files ? ts.createSourceFile(name, files[name], languageVersion) : undefined,
+  getDefaultLibFileName: () => '/lib.d.ts',
+  getCurrentDirectory: () => '/',
+  getCanonicalFileName: (name) => name,
+  useCaseSensitiveFileNames: () => true,
+  getNewLine: () => '\n',
+  writeFile: () => {},
 };
 
-// Type-checks the in-memory files and returns the JavaScript emitted for index.ts.
-function emitIndex(before) {
-  const options = { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, noLib: true, types: [] };
-  const output = {};
-  const host = {
-    fileExists: (name) => name in files,
-    readFile: (name) => files[name],
-    getSourceFile: (name, target) =>
-      name in files ? ts.createSourceFile(name, files[name], target) : undefined,
-    getDefaultLibFileName: () => '/lib.d.ts',
-    getCurrentDirectory: () => '/',
-    getCanonicalFileName: (name) => name,
-    useCaseSensitiveFileNames: () => true,
-    getNewLine: () => '\n',
-    writeFile: (name, text) => { output[name] = text; },
-  };
-  ts.createProgram(['/index.ts'], options, host).emit(undefined, undefined, undefined, false, { before });
-  return output['/index.js'];
+function emitIndex(transformers) {
+  const program = ts.createProgram(['/index.ts'], options, host);
+  let js;
+  program.emit(
+    program.getSourceFile('/index.ts'),
+    (name, text) => {
+      if (name === '/index.js') js = text;
+    },
+    undefined,
+    false,
+    transformers,
+  );
+  return js;
 }
 
-// The update functions lost their `decorators` parameter in the same release that added canHaveDecorators.
+// Before 4.8 (which added canHaveDecorators) the update functions took a
+// separate `decorators` argument ahead of `modifiers`.
 const leading = (node) =>
   typeof ts.canHaveDecorators === 'function' ? [node.modifiers] : [node.decorators, node.modifiers];
 
-const updates = [];
-const transformer = (ctx) => (sourceFile) => ts.visitEachChild(sourceFile, (node) => {
-  const isImport = ts.isImportDeclaration(node);
-  if (!isImport && !ts.isExportDeclaration(node)) return node;
-  const specifier = ctx.factory.createStringLiteral(node.moduleSpecifier.text);
-  const attributes = node.attributes ?? node.assertClause;
-  const updated = isImport
-    ? ctx.factory.updateImportDeclaration(node, ...leading(node), node.importClause, specifier, attributes)
-    : ctx.factory.updateExportDeclaration(
-        node, ...leading(node), node.isTypeOnly, node.exportClause, specifier, attributes);
-  updates.push(
-    updated !== node &&
-    updated.moduleSpecifier === specifier &&
-    updated.importClause === node.importClause &&
-    updated.exportClause === node.exportClause,
-  );
-  return updated;
-}, ctx);
-
-const isElided = (js) => js?.replace(/\s+/g, '') === 'export{};';
-
-const plain = emitIndex([]);
-console.log('without transformer:', JSON.stringify(plain));
-if (!isElided(plain)) couldNotTell('type-only import/export was not elided even without a transformer');
-
-const transformed = emitIndex([transformer]);
-await sleep(1200);
-console.log('with transformer:', JSON.stringify(transformed));
-
-if (updates.length !== 2 || !updates.every(Boolean)) {
-  couldNotTell('the transformer did not update both declarations as intended');
+const updated = { imports: 0, exports: 0 };
+function transformer(ctx) {
+  const { factory } = ctx;
+  if (!factory) couldNotTell('this version has no context.factory');
+  const visitor = (node) => {
+    if (ts.isImportDeclaration(node)) {
+      const result = factory.updateImportDeclaration(
+        node,
+        ...leading(node),
+        node.importClause,
+        factory.createStringLiteral(node.moduleSpecifier.text),
+        node.attributes ?? node.assertClause,
+      );
+      if (result !== node) updated.imports++;
+      return result;
+    }
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      const result = factory.updateExportDeclaration(
+        node,
+        ...leading(node),
+        node.isTypeOnly,
+        node.exportClause,
+        factory.createStringLiteral(node.moduleSpecifier.text),
+        node.attributes ?? node.assertClause,
+      );
+      if (result !== node) updated.exports++;
+      return result;
+    }
+    return node;
+  };
+  return (sourceFile) => ts.visitEachChild(sourceFile, visitor, ctx);
 }
-if (isElided(transformed)) {
-  console.log('bug absent: type-only import/export elided');
+
+const onlyEmptyExport = (js) => /^\s*export\s*\{\s*\};?\s*$/.test(js);
+
+// Setup check: without the transformer both declarations are elided.
+const baseline = emitIndex(undefined);
+console.log('without transformer:', JSON.stringify(baseline));
+if (baseline === undefined || !onlyEmptyExport(baseline)) {
+  couldNotTell('type-only declarations are not elided even without the transformer');
+}
+
+const output = emitIndex({ before: [transformer] });
+await sleep(1200);
+
+console.log('with transformer:', JSON.stringify(output), 'updated:', JSON.stringify(updated));
+if (output === undefined || updated.imports !== 1 || updated.exports !== 1) {
+  couldNotTell('the transformer did not update both declarations');
+}
+if (onlyEmptyExport(output)) {
+  console.log('bug absent: type-only import and export were elided');
   process.exit(0);
 }
-if (/\b(import|export)\s*\{\s*A\s*\}\s*from\s*["']\.\/a["']/.test(transformed ?? '')) {
-  console.log('bug present: type-only import/export kept in the JavaScript');
+if (/\b(?:import|export)\s*\{\s*A\s*\}\s*from\s*["']\.\/a["']/.test(output)) {
+  console.log('bug present: a type-only import or export was kept in the JS');
   process.exit(1);
 }
 couldNotTell('unexpected output with the transformer');
