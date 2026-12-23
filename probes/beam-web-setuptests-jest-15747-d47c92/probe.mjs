@@ -116,4 +116,5 @@ async function main() {
   process.exit(1);
 }
 
-main();
+// Not a top-level await: Jest imports this module as its runner while main is still running.
+main().catch((error) => couldNotTell('the probe failed', error));
