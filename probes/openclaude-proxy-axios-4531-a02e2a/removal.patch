@@ -1,0 +1,14 @@
+diff --git a/src/utils/proxy.ts b/src/utils/proxy.ts
+index 597fd44..fc53e89 100644
+--- a/src/utils/proxy.ts
++++ b/src/utils/proxy.ts
+@@ -421,9 +421,6 @@ export function configureGlobalAgents(): void {
+   axios.defaults.httpsAgent = undefined
+ 
+   if (proxyUrl) {
+-    // workaround for https://github.com/axios/axios/issues/4531
+-    axios.defaults.proxy = false
+-
+     // Create proxy agent with mTLS options if available
+     const proxyAgent = createHttpsProxyAgent(proxyUrl)
+ 
