@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { PAGE_FILE, savePage } from '../src/page.ts';
 import { COMMIT, gate, touch, writeRun } from './page-fakes.ts';
 
+const FILTER = new URL('../src/page-filter.js', import.meta.url);
 const BLOB = 'https://github.com/phoenix-2203/castoff/blob/main';
 let root: string;
 beforeEach(() => {
@@ -140,16 +141,49 @@ test('text from strangers comes out harmless, and nothing on the page comes from
   ]);
   const { page } = make('night');
   const tags = new Set([...page.matchAll(/<([a-z][a-z0-9]*)/g)].map(([, tag]) => tag));
-  assert.ok(!tags.has('script') && !tags.has('img'));
+  assert.ok(!tags.has('img'));
   assert.match(page, /&quot;&gt;&lt;script&gt;alert\(&#39;x&#39;\)&lt;\/script&gt;/);
   for (const url of hrefs(page)) assert.match(url, /^(?:#[a-z]+$|https:\/\/github\.com\/)/);
   assert.doesNotMatch(page, /\s(?:src|style|on\w+)="/);
 
   const style = /<style>([\s\S]*?)<\/style>/.exec(page)![1]!;
-  const hash = createHash('sha256').update(style).digest('base64');
+  // The one script is ours.
+  const scripts = [...page.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(([, text]) => text!);
+  assert.deepEqual(scripts, [readFileSync(FILTER, 'utf8')]);
+  const [styleHash, scriptHash] = [style, scripts[0]!].map((text) => createHash('sha256').update(text).digest('base64'));
   const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(page)![1]!.replaceAll('&#39;', "'");
-  assert.equal(policy, `default-src 'none'; style-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'`);
+  assert.equal(policy, `default-src 'none'; style-src 'sha256-${styleHash}'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`);
   assert.doesNotMatch(style, /url\(|@import/);
+});
+
+test('the filter only hides rows, and is not there without its script', async () => {
+  writeNightAndRecheck();
+  const rest = section(make('night', 'later').page, 'rest');
+  assert.match(rest, /<div id="filter" class="filter" hidden>/);
+  assert.doesNotMatch(rest, /<tr[^>]* hidden/);
+
+  const rows = [...rest.matchAll(/<tr data-answer="(\w+)">(.*)<\/tr>/g)].map(([, answer, text]) => ({ dataset: { answer }, textContent: text!.replaceAll(/<[^>]*>/g, ' '), hidden: false }));
+  const listeners: (() => void)[] = [];
+  const control = () => ({ value: '', textContent: '', hidden: true, addEventListener: (_event: string, listener: () => void) => listeners.push(listener) });
+  const controls = { '#search': control(), '#answer': control(), '#shown': control(), '#filter': control() };
+  const document = { querySelectorAll: () => rows, querySelector: (name: keyof typeof controls) => controls[name] };
+  Object.assign(globalThis, { document });
+  try {
+    await import(FILTER.href);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'document');
+  }
+  const use = (search: string, answer: string) => {
+    controls['#search'].value = search;
+    controls['#answer'].value = answer;
+    for (const listener of listeners) listener();
+    return [rows.filter(({ hidden }) => !hidden).map((row) => row.dataset.answer), controls['#shown'].textContent];
+  };
+  assert.equal(controls['#filter'].hidden, false);
+  assert.deepEqual(use('', ''), [['broken', 'unproven', 'untestable', 'other'], '4 of 4 notes']);
+  assert.deepEqual(use('', 'broken'), [['broken'], '1 of 4 notes']);
+  assert.deepEqual(use(' BROWSER  needs ', ''), [['untestable'], '1 of 4 notes']);
+  assert.deepEqual(use('browser', 'broken'), [[], '0 of 4 notes']);
 });
 
 test('the same input gives the same bytes', () => {

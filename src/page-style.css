@@ -51,6 +51,12 @@ article p { margin-bottom: 0.75rem; overflow-wrap: anywhere; }
 .plain > li { margin-bottom: 1rem; overflow-wrap: anywhere; }
 .plain p { margin: 0; }
 
+.filter:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.5rem; margin-top: 1.5rem; }
+.filter p { margin: 0; }
+.filter label { display: block; color: #5a4633; font-size: 0.9375rem; }
+.filter input, .filter select { min-height: 2.75rem; max-width: 100%; padding: 0.4rem 0.75rem; border: 1px solid #7a6650; border-radius: 0.4rem; color: #23180f; background: #ffffff; font: inherit; }
+.filter output { display: block; padding: 0.5rem 0; }
+
 table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; table-layout: fixed; }
 caption { padding-bottom: 0.5rem; color: #5a4633; font-size: 0.9375rem; text-align: left; }
 th, td { padding: 0.9rem 1rem 0.9rem 0; border-top: 1px solid #ecd5b6; font-size: 1rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }

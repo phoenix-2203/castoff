@@ -122,8 +122,8 @@ Anyone can clone this repo and run the crew with a `gh` login of their own. That
 - "Look at these first" has the healed notes that `castoff report` calls `ready_to_propose`, by the same code. All other healed notes are under "don't use this patch yet", with one reason: there is no patch, a check failed, or what the Reviewer said.
 - What went wrong is told as plainly as what went well.
 - A link to a file of ours is only there when that file is in the folder. The probe of a merged note is in `probes/`, any other in the `probes.tar.gz` of its run. A link to `AUDIT.md`, the mistakes found by checking answers by hand, is there when that file is.
-- All text from the logs is escaped, and only `https` links are made. The page gets nothing from outside, and its Content-Security-Policy allows its own style by hash only.
-- It is complete without JavaScript.
+- All text from the logs is escaped, and only `https` links are made. The page gets nothing from outside, and its Content-Security-Policy allows its own style and its own script by hash only.
+- It is complete without JavaScript. The script only hides rows of the last table, for the search and the filter by answer.
 
 ## Reviews of the patches
 

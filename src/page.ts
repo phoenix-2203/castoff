@@ -63,7 +63,8 @@ function describeNumbers(data: PageData): string[] {
 
 function writePage(data: PageData, links: PageLinks): string {
   const style = readOwn('page-style.css');
-  const policy = `default-src 'none'; style-src '${hashOf(style)}'; base-uri 'none'; form-action 'none'`;
+  const script = readOwn('page-filter.js');
+  const policy = `default-src 'none'; style-src '${hashOf(style)}'; script-src '${hashOf(script)}'; base-uri 'none'; form-action 'none'`;
   const page = html`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -86,6 +87,7 @@ ${writeWrong(data.notes, links)}
 ${writeRest(data.notes.filter(({ group }) => group !== 'healed' && group !== 'update'), links)}
 </main>
 ${writeFooter(data, links)}
+<script type="module">${new Html(script)}</script>
 </body>
 </html>
 `;
@@ -212,14 +214,14 @@ const PLACE: Column = { label: 'Project and file', size: 'medium' };
 const CHECK: Column = { label: 'Check it', size: 'medium' };
 
 /** The first cell names the row. On a small screen each cell shows its own label. */
-function writeTable(caption: string, columns: readonly Column[], rows: readonly Row[]): Html {
+function writeTable(id: string, caption: string, columns: readonly Column[], rows: readonly Row[]): Html {
   if (rows.length === 0) return html`<p>None.</p>`;
   const head = columns.map(({ label, size }) => html`<th scope="col" class="${size}">${label}</th>`);
   const body = rows.map(({ group, cells: [first = null, ...rest] }) => {
     const others = rest.map((cell, i) => html`<td data-label="${columns[i + 1]!.label}">${cell}</td>`);
     return html`<tr data-answer="${group}"><th scope="row">${first}</th>${others}</tr>\n`;
   });
-  return html`<table>
+  return html`<table id="${id}">
 <caption>${caption}</caption>
 <thead><tr>${head}</tr></thead>
 <tbody>
@@ -242,7 +244,7 @@ function writeNotYet(notes: readonly PageNote[], links: PageLinks): Html {
   return html`<section aria-labelledby="not-yet">
 <h2 id="not-yet">Bug gone, but don’t use this patch yet <span class="count">${notes.length}</span></h2>
 <p>The workaround has done its work here too. The patch is what needs a person.</p>
-${writeTable('Patches that need a person first', columns, rows)}
+${writeTable('patches', 'Patches that need a person first', columns, rows)}
 </section>`;
 }
 
@@ -253,7 +255,7 @@ function writeUpdates(notes: readonly PageNote[], links: PageLinks): Html {
   return html`<section aria-labelledby="update">
 <h2 id="update">Update first <span class="count">${notes.length}</span></h2>
 <p>The version in use still has the bug, and a newer one does not. Once the package is updated, the workaround can go. The version named here is the lowest one we tested without the bug, so a lower one may do as well.</p>
-${writeTable('Packages to update first', columns, rows)}
+${writeTable('packages', 'Packages to update first', columns, rows)}
 </section>`;
 }
 
@@ -291,8 +293,19 @@ function writeRest(notes: readonly PageNote[], links: PageLinks): Html {
   return html`<section aria-labelledby="rest">
 <h2 id="rest">Everything else <span class="count">${notes.length}</span></h2>
 <p>These workarounds stay where they are.</p>
-${writeTable('The other notes', columns, rows)}
+${notes.length === 0 ? null : writeFilter(notes)}
+${writeTable('other-notes', 'The other notes', columns, rows)}
 </section>`;
+}
+
+/** Hidden until the script shows it, because without the script it does nothing. */
+function writeFilter(notes: readonly PageNote[]): Html {
+  const there = GROUPS.filter(({ key }) => notes.some(({ group }) => group === key));
+  return html`<div id="filter" class="filter" hidden>
+<p><label for="search">Search</label> <input id="search" type="search" autocomplete="off"></p>
+<p><label for="answer">Answer</label> <select id="answer"><option value="">all answers</option>${there.map(({ key, label }) => html`<option value="${key}">${label}</option>`)}</select></p>
+<p><output id="shown" for="search answer"></output></p>
+</div>`;
 }
 
 function writeFooter({ runs }: PageData, links: PageLinks): Html {
