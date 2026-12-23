@@ -4,27 +4,11 @@ import { describeClock, readClock } from './clock.ts';
 import type { ClockReport, LogLine } from './clock.ts';
 import { asPlainText } from './gatekeeper.ts';
 import { readRun } from './runs.ts';
+import { readStories } from './stories.ts';
+import type { Story } from './stories.ts';
 import { describeExitCodes } from './verdict.ts';
 import type { Verdict } from './verdict.ts';
-import type { GateOutcome, NoteResult } from './workflow.ts';
-
-/** Everything the log says about one note. */
-interface Story {
-  id: string;
-  repo: string;
-  path: string;
-  url: string;
-  versions: Versions | null;
-  /** Null while there is no verdict. */
-  result: NoteResult | null;
-}
-
-interface Versions {
-  packageName: string;
-  versions: { old: string; current: string };
-  extraPackages: Record<string, string>;
-  currentFrom: Record<string, string>;
-}
+import type { NoteResult } from './workflow.ts';
 
 const VERDICTS: readonly Verdict[] = [
   ...(['healed', 'still_broken', 'not_reproduced', 'could_not_tell', 'flaky'] as const),
@@ -74,22 +58,6 @@ export function writeReport(name: string, lines: readonly LogLine[]): string {
     verdictTable(stories),
     '',
   ].join('\n\n');
-}
-
-function readStories(lines: readonly LogLine[]): Story[] {
-  const stories = new Map<string, Story>();
-  for (const { event, noteId, role, result } of lines) {
-    if (noteId === null) continue;
-    const story = stories.get(noteId) ?? { id: noteId, repo: '', path: '', url: '', versions: null, result: null };
-    stories.set(noteId, story);
-    if (event === 'note_start' || event === 'note_resume') Object.assign(story, result);
-    if (event === 'verdict' || event === 'already_done') story.result = result as NoteResult;
-    if (event === 'retry') story.result = null;
-    if (event === 'late_result' && story.result !== null) story.result = { ...story.result, gate: result as GateOutcome };
-    const isVersions = event === 'step_done' && role === 'historian' && Object.hasOwn(Object(result), 'currentFrom');
-    if (isVersions) story.versions = result as Versions;
-  }
-  return [...stories.values()];
 }
 
 function proven(stories: readonly Story[]): string[] {
