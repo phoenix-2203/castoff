@@ -113,12 +113,11 @@ export function readTap(stdout: string): Side | null {
   const counts = { passed: 0, failed: 0, skipped: 0 };
   const problems: Problem[] = [];
   for (const line of stripVTControlCharacters(stdout).split('\n')) {
-    const match = /^(not )?ok \d+(.*)$/.exec(line);
-    if (match === null) continue;
-    const [, not, rest = ''] = match;
-    const name = rest.replace(/^ -? ?/, '');
+    if (!/^(?:not )?ok \d/.test(line)) continue;
+    // The name comes after the number, as in `ok 1 - the name`.
+    const name = line.replace(/^(?:not )?ok \d+ ?/, '').replace(/^- /, '');
     if (/# (?:SKIP|TODO)/i.test(name)) counts.skipped++;
-    else if (not === undefined) counts.passed++;
+    else if (line.startsWith('ok')) counts.passed++;
     else {
       counts.failed++;
       problems.push({ key: name, text: `"${name}" fails` });
