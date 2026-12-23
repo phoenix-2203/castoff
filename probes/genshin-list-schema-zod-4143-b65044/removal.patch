@@ -1,0 +1,28 @@
+diff --git a/backend/schema.ts b/backend/schema.ts
+index cd6db8b..16d4780 100644
+--- a/backend/schema.ts
++++ b/backend/schema.ts
+@@ -35,19 +35,11 @@ const StatResultSchema = z.object({
+     ), // isPossiblePercent
+ });
+ 
+-// Using a workaround to keep function type for a Zod schema (see https://github.com/colinhacks/zod/issues/4143#issuecomment-2845134912)
+-const statFunctionSchema = <T extends z.core.$ZodFunction>(schema: T) =>
+-  z.custom<Parameters<T["implement"]>[0]>((fn) =>
+-    schema.implement(fn as Parameters<T["implement"]>[0]),
+-  );
+-
+ // ƒ (level: number, ascension: number | "+" | "-"): StatResult
+-export const StatFunctionSchema = statFunctionSchema(
+-  z.function({
+-    input: [z.number(), z.union([z.number(), z.literal("+"), z.literal("-")])],
+-    output: StatResultSchema,
+-  }),
+-);
++export const StatFunctionSchema = z.function({
++  input: [z.number(), z.union([z.number(), z.literal("+"), z.literal("-")])],
++  output: StatResultSchema,
++});
+ 
+ export type StatFunction = z.infer<typeof StatFunctionSchema>;
+ 
