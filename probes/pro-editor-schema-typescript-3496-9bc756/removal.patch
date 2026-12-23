@@ -1,0 +1,26 @@
+diff --git a/src/types/schema.ts b/src/types/schema.ts
+index d346a70..ab16e6d 100644
+--- a/src/types/schema.ts
++++ b/src/types/schema.ts
+@@ -25,19 +25,10 @@ export type JSONSchemaType =
+   | string //
+   | number
+   | boolean
+-  | JSONSchemaObject
+-  | JSONSchemaArray
++  | { [key: string]: JSONSchemaType }
++  | Array<JSONSchemaType>
+   | null;
+ 
+-// Workaround for infinite type recursion
+-export interface JSONSchemaObject {
+-  [key: string]: JSONSchemaType;
+-}
+-
+-// Workaround for infinite type recursion
+-// https://github.com/Microsoft/TypeScript/issues/3496#issuecomment-128553540
+-export type JSONSchemaArray = Array<JSONSchemaType>;
+-
+ /**
+  * Meta schema
+  *
