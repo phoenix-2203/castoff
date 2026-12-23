@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { compare } from 'semver';
 import { gitEnv } from './clone.ts';
 import type { Project } from './clone.ts';
 import { findTakenOut, isCodeFile, isSameCode, readCode } from './code.ts';
@@ -272,8 +273,8 @@ async function checkRange(
   if (fixedAt === null) return unknown('the log does not say when the bug was fixed');
   try {
     const publishedAt = await readPublishDates(packageName, signal);
-    const allowed = await readVersionsInRange(packageName, wanted, signal);
-    // npm lists them from low to high.
+    // npm does not always list them from low to high.
+    const allowed = (await readVersionsInRange(packageName, wanted, signal)).sort((a, b) => compare(a, b));
     const old = allowed.filter((version) => Date.parse(publishedAt[version] ?? '') < Date.parse(fixedAt));
     if (allowed.length === 0) return unknown('no published version matches it');
     if (old.length === 0) return { allowsOld: false, because: `every version it allows was published after the fix, from ${allowed[0]} on` };

@@ -55,7 +55,7 @@ export interface ReviewWorld {
   addRun(root: string, name: string, notes: readonly MadeUpNote[], options?: { stops?: boolean }): string;
 }
 
-/** `buggy` 1.0.0 and 1.5.0 came before the fix of its bug, and 2.0.0 after it. */
+/** Every 1.x of `buggy` came before the fix of its bug, and every 2.x after it. */
 export function createReviewWorld(dir: string, options: ReviewWorldOptions = {}): ReviewWorld {
   mkdirSync(dir, { recursive: true });
   const [effectsFile, promptsFile, holdFile, failed] = ['effects.log', 'prompts.log', 'hold', 'failed-once'].map((name) => join(dir, name)) as [string, string, string, string];
@@ -81,8 +81,15 @@ export function createReviewWorld(dir: string, options: ReviewWorldOptions = {})
     fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], ${JSON.stringify(options.answer ?? JSON.stringify(ANSWERS))});
     track('done tirion');`;
 
-  const time = { '1.0.0': '2026-01-01T00:00:00Z', '1.5.0': '2026-01-15T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
-  const ranges = { '^2.0.0': ['2.0.0'], '^1.0.0 || ^2.0.0': Object.keys(time), '>=0.0.0': Object.keys(time) };
+  const time = {
+    ...{ '1.0.0': '2026-01-01T00:00:00Z', '1.5.0': '2026-01-15T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' },
+    ...{ '1.10.0': '2026-01-20T00:00:00Z', '1.9.0': '2026-01-25T00:00:00Z', '2.10.0': '2026-03-10T00:00:00Z', '2.9.0': '2026-03-20T00:00:00Z' },
+  };
+  const ranges = {
+    ...{ '^2.0.0': ['2.0.0'], '^1.0.0 || ^2.0.0': ['1.0.0', '1.5.0', '2.0.0'] },
+    // As npm can list them: not in the order of their numbers.
+    ...{ '>=1.5.0': ['1.10.0', '2.0.0', '1.5.0', '1.9.0'], '>=2.9.0': ['2.10.0', '2.9.0'] },
+  };
   const npm = `${track}
     const spec = process.argv[3];
     track('npm ' + process.argv[2]);

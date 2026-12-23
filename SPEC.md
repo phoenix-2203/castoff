@@ -110,7 +110,7 @@ A probe proves something about a package. It says nothing about the patch: the R
    - whether it changes code, or only comments
    - which exported names, object keys and type members it takes out, and which other files have the same name in their code, with file and line. This goes by name, so it can be another thing with the same name. Files that import the changed file come first
    - where the project names the package
-   - what each `package.json` from the file's folder up to the root says about versions of the package (`dependencies`, `peerDependencies`, `optionalDependencies`, `devDependencies`, `engines`), and whether npm knows a version in that range from before the fix
+   - what each `package.json` from the file's folder up to the root says about versions of the package (`dependencies`, `peerDependencies`, `optionalDependencies`, `devDependencies`, `engines`), and whether npm knows a version in that range from before the fix. The lowest and the highest one it names go by version number, not by the order npm lists them in
 3. **The Reviewer** gets the facts, the note, the patch, the probe and what it printed, and the lines around each use, as data inside markers. It answers four questions with yes, no or cannot tell, one sentence, and a file and line that must exist:
    - Would the patch break another file of the project?
    - Does the project still support versions that have the bug?

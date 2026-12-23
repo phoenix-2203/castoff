@@ -134,6 +134,15 @@ describe('what plain code finds and decides', () => {
     assert.deepEqual(reasons, ['Does the project still support versions that have the bug? Yes: The peer range starts at 1.0.0. (package.json:3)']);
   });
 
+  test('the lowest and the highest version go by number, whatever order npm has', async () => {
+    const manifest = { dependencies: { buggy: '>=2.9.0' }, peerDependencies: { buggy: '>=1.5.0' } };
+    const { facts } = await reviewOne({ ...CLEAN, 'package.json': JSON.stringify(manifest, null, 2) });
+    assert.deepEqual(facts!.supported.map(({ allowsOld, because }) => [allowsOld, because]), [
+      [false, 'every version it allows was published after the fix, from 2.9.0 on'],
+      [true, 'it allows versions from before the fix, from 1.5.0 to 1.10.0'],
+    ]);
+  });
+
   test('a patch that changes only comments needs a person', async () => {
     const { result, reasons, facts } = await reviewOne(CLEAN, { after: BEFORE.replace(/\/\/.*\n/, '\n') });
     assert.equal(facts!.changesCode, false);
