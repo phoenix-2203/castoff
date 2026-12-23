@@ -103,6 +103,12 @@ describe('the SonarQube result', () => {
     assert.equal((await gate('NO_TESTS')).status, 'missing');
   });
 
+  test('a job that tries a patch is not a check of the pull request, neither for nor against', async () => {
+    assert.deepEqual(await gate('TRY_RUNS'), { status: 'passed', problems: [] });
+    // It cannot stand in for our own tests.
+    assert.equal((await gate('ONLY_TRY')).status, 'missing');
+  });
+
   test('a lost network asks for a wait', async () => {
     process.env['SONAR_HOST_URL'] = 'http://127.0.0.1:1';
     await assert.rejects(readGate(1, 'c1'), WaitError);

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ghJson } from './github.ts';
 import { OWN_REPO } from './own-repo.ts';
+import { TRY_JOB } from './try-report.ts';
 import { WaitError } from './waiting.ts';
 
 /**
@@ -54,7 +55,8 @@ export async function readGate(pull: number, commit: string, signal?: AbortSigna
   const { check_runs: allChecks } = await ghJson<{
     check_runs: { app: { id: number }; name: string; status: string; conclusion: string | null; head_sha: string }[];
   }>(`repos/${OWN_REPO}/commits/${commit}/check-runs?per_page=100`, { signal });
-  const checks = allChecks.filter(({ head_sha: sha }) => sha === commit);
+  // A job that tries a patch runs on a commit of ours, but says nothing about that commit. It never counts, for or against.
+  const checks = allChecks.filter(({ head_sha: sha, app, name }) => sha === commit && !(app.id === ACTIONS_APP_ID && name === TRY_JOB));
   const sonarCheck = checks.find(({ app }) => app.id === SONAR_APP_ID);
   if (sonarCheck?.status !== 'completed') return null;
 
