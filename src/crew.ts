@@ -1,8 +1,7 @@
-import { statfsSync } from 'node:fs';
 import { basename, dirname, relative } from 'node:path';
 import { HOUR } from './clock.ts';
 import type { NightLog } from './night-log.ts';
-import { describeCrew, freshWorkDir, openNight, readNight, saveNight, stayAwake, takeLock } from './night.ts';
+import { describeCrew, diskProblem, freeDisk, freshWorkDir, openNight, readNight, saveNight, stayAwake, takeLock } from './night.ts';
 import type { Night } from './night.ts';
 import type { Note } from './notes.ts';
 import { addToQueue, openScout, readQueue, saveQueue } from './queue.ts';
@@ -33,11 +32,10 @@ export interface CrewOptions {
   scout?: Pick<ScoutOptions, 'queries' | 'searchEveryMs'>;
 }
 
-const NOTE_MS = 25 * 60_000;
-const NOTE_WAIT_MS = 90 * 60_000;
-const WAIT_MS = 5 * 60_000;
+export const NOTE_MS = 25 * 60_000;
+export const NOTE_WAIT_MS = 90 * 60_000;
+export const WAIT_MS = 5 * 60_000;
 const GATE = { pollMs: 10_000, limitMs: 10 * 60_000 };
-const MIN_FREE_BYTES = 4 * 1024 ** 3;
 const DEFAULT_WORK_HOURS = 7;
 /** With fewer notes than this left, the Scout searches beside the work. */
 const NOTES_AHEAD = 30;
@@ -130,9 +128,7 @@ class Crew {
     const { workHours = DEFAULT_WORK_HOURS, root, freeBytes = () => freeDisk(root) } = this.#options;
     if (Date.now() >= this.#stopAt) return 'the hard limit of --stop-at';
     if (this.#log.workingMs >= workHours * HOUR) return `${workHours} hours of working time`;
-    const free = freeBytes();
-    if (free < MIN_FREE_BYTES) return `less than 4 GB of free disk (${(free / 1024 ** 3).toFixed(1)} GB)`;
-    return null;
+    return diskProblem(freeBytes());
   }
 
   #checkHardLimit(): void {
@@ -273,9 +269,4 @@ function describeResult(id: string, { verdict, reason, patch, remarks, gate, sec
   if (remarks !== null) lines.push(`  remover: ${remarks.replaceAll('\n', '\n    ')}`);
   if (gate !== null) lines.push(`  pull request: ${gate.url ?? 'none'}, ${gate.says}`);
   return lines;
-}
-
-function freeDisk(root: string): number {
-  const { bavail, bsize } = statfsSync(root);
-  return bavail * bsize;
 }

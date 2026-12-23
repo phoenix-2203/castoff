@@ -1,12 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireProcessClaim, ProcessClaimBusyError } from '@future-agi/omega-core';
 import type { ProcessClaim } from '@future-agi/omega-core';
 import { NightLog } from './night-log.ts';
 import { stateDir } from './state.ts';
+
+const MIN_FREE_BYTES = 4 * 1024 ** 3;
 
 /** The run that is going on, or the last one. */
 export interface Night {
@@ -92,6 +94,16 @@ export function freshWorkDir(root: string, say: (line: string) => void): string 
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { mode: 0o700 });
   return dir;
+}
+
+/** Why no new note may be taken now: the disk is nearly full. Null when there is room. */
+export function diskProblem(free: number): string | null {
+  return free < MIN_FREE_BYTES ? `less than 4 GB of free disk (${(free / 1024 ** 3).toFixed(1)} GB)` : null;
+}
+
+export function freeDisk(root: string): number {
+  const { bavail, bsize } = statfsSync(root);
+  return bavail * bsize;
 }
 
 /** Keeps a Mac awake for as long as this process lives. */
