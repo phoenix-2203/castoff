@@ -1,0 +1,17 @@
+diff --git a/src/setupTests.ts b/src/setupTests.ts
+index 4ce9e45..991fa85 100644
+--- a/src/setupTests.ts
++++ b/src/setupTests.ts
+@@ -3,12 +3,3 @@
+ // expect(element).toHaveTextContent(/react/i)
+ // learn more: https://github.com/testing-library/jest-dom
+ import "@testing-library/jest-dom/vitest";
+-
+-// > ReferenceError: TextDecoder is not defined
+-// TextDecoder is not supported by jsdom; the following is a workaround
+-// see: https://github.com/jsdom/jsdom/issues/2524#issuecomment-897707183
+-import { TextDecoder, TextEncoder } from "node:util";
+-
+-globalThis.TextEncoder = TextEncoder;
+-// @ts-ignore
+-globalThis.TextDecoder = TextDecoder;
