@@ -3,7 +3,8 @@ import type { NightLog } from './night-log.ts';
 import { WaitError } from './waiting.ts';
 
 export interface WorkOptions {
-  log: NightLog;
+  /** The night log, or something else that can be told the same. */
+  log: Pick<NightLog, 'write' | 'wait'>;
   about: { noteId?: string; role: string };
   /** How long to wait before a limit or the network is tried again, unless the error knows better. */
   waitMs: number;
