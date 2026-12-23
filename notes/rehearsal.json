@@ -1,0 +1,25 @@
+[
+  {
+    "id": "mui-slider-jsdom-3029",
+    "repo": "mui/material-ui",
+    "path": "packages/mui-material/src/Slider/Slider.test.js",
+    "text": "TODO: Don't skip once a fix for https://github.com/jsdom/jsdom/issues/3029 is released.",
+    "url": "https://github.com/jsdom/jsdom/issues/3029"
+  },
+  {
+    "id": "porsche-design-syste-getonlychildofkindht-jsdom-2998-c0fbfa",
+    "repo": "porsche-design-system/porsche-design-system",
+    "path": "packages/components/src/utils/validation/getOnlyChildOfKindHTMLElementOrThrow.spec.ts",
+    "text": "TODO: workaround until jsdom actually returns null for this case\nhttps://github.com/jsdom/jsdom/issues/2998",
+    "url": "https://github.com/jsdom/jsdom/issues/2998",
+    "rank": 12
+  },
+  {
+    "id": "tsl-nounnecessaryconditi-typescript-37160-88631a",
+    "repo": "ArnaudBarre/tsl",
+    "path": "src/rules/noUnnecessaryCondition/noUnnecessaryCondition.test.ts",
+    "text": "Workaround https://github.com/microsoft/TypeScript/issues/37160",
+    "url": "https://github.com/microsoft/TypeScript/issues/37160",
+    "rank": 12
+  }
+]

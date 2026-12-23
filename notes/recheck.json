@@ -1,0 +1,738 @@
+[
+  {
+    "id": "io-ts-index-typescript-13455-224f25",
+    "repo": "gcanti/io-ts",
+    "path": "src/index.ts",
+    "text": "istanbul ignore next */ // <= workaround for https://github.com/Microsoft/TypeScript/issues/13455",
+    "url": "https://github.com/Microsoft/TypeScript/issues/13455",
+    "rank": 13
+  },
+  {
+    "id": "coc-tsserver-completionitemprovid-typescript-27321-d36052",
+    "repo": "neoclide/coc-tsserver",
+    "path": "src/server/features/completionItemProvider.ts",
+    "text": "Workaround for https://github.com/Microsoft/TypeScript/issues/27321",
+    "url": "https://github.com/Microsoft/TypeScript/issues/27321",
+    "rank": 13
+  },
+  {
+    "id": "rushstack-typescriptbuilder-typescript-40058-3c9131",
+    "repo": "microsoft/rushstack",
+    "path": "heft-plugins/heft-typescript-plugin/src/TypeScriptBuilder.ts",
+    "text": "Workaround for https://github.com/microsoft/TypeScript/issues/40058\nThe compiler reports a hard error for issues such as this:\n\nerror TS6133: 'x' is declared but its value is never read.\n\nThese should properly be treated as warnings, because they are purely cosmetic issues.\nTODO: Maybe heft should provide a config file for managing DiagnosticCategory mappings.",
+    "url": "https://github.com/microsoft/TypeScript/issues/40058",
+    "rank": 13
+  },
+  {
+    "id": "haystack-editor-completions-typescript-12677-060da3",
+    "repo": "haystackeditor/haystack-editor",
+    "path": "extensions/typescript-language-features/src/languageFeatures/completions.ts",
+    "text": "Workaround for https://github.com/microsoft/TypeScript/issues/12677\nDon't complete function calls inside of destructive assignments or imports",
+    "url": "https://github.com/microsoft/TypeScript/issues/12677",
+    "rank": 13
+  },
+  {
+    "id": "angular-cli-platform-server-expo-webpack-15936-9c2528",
+    "repo": "angular/angular-cli",
+    "path": "packages/angular_devkit/build_angular/src/builders/server/platform-server-exports-loader.ts",
+    "text": "This loader is needed to add additional exports and is a workaround for a Webpack bug that doesn't\nallow exports from multiple files in the same entry.\n@see https://github.com/webpack/webpack/issues/15936.",
+    "url": "https://github.com/webpack/webpack/issues/15936",
+    "rank": 13
+  },
+  {
+    "id": "rushstack-modern-module-resolu-eslint-3458-7b66cd",
+    "repo": "microsoft/rushstack",
+    "path": "eslint/eslint-patch/src/modern-module-resolution.ts",
+    "text": "This is a workaround for https://github.com/eslint/eslint/issues/3458\n\nTo correct how ESLint searches for plugin packages, add this line to the top of your project's .eslintrc.js file:\n\nrequire(\"@rushstack/eslint-patch/modern-module-resolution\");",
+    "url": "https://github.com/eslint/eslint/issues/3458",
+    "rank": 13
+  },
+  {
+    "id": "refly-dom-patch-react-11538-cca11b",
+    "repo": "refly-ai/refly",
+    "path": "apps/web/src/utils/dom-patch.ts",
+    "text": "Workaround for removeChild and insertBefore errors when google translate is enabled\nSee https://github.com/facebook/react/issues/11538#issuecomment-417504600.",
+    "url": "https://github.com/facebook/react/issues/11538",
+    "rank": 13
+  },
+  {
+    "id": "porsche-design-syste-getdirectchildhtmlel-jsdom-3141-659c98",
+    "repo": "porsche-design-system/porsche-design-system",
+    "path": "packages/components/src/utils/dom/getDirectChildHTMLElement.ts",
+    "text": "querySelector(All) doesn't work with :scope pseudo class and comma separator in jsdom, yet\nhttps://github.com/jsdom/jsdom/issues/3141\ntherefore we got a workaround so it works nicely when consumed from jsdom-polyfill package",
+    "url": "https://github.com/jsdom/jsdom/issues/3141",
+    "rank": 12
+  },
+  {
+    "id": "porsche-design-syste-getdirectchildhtmlel-jsdom-3141-6cc8e2",
+    "repo": "porsche-design-system/porsche-design-system",
+    "path": "packages/components/src/utils/dom/getDirectChildHTMLElements.ts",
+    "text": "querySelector(All) doesn't work with :scope pseudo class and comma separator in jsdom, yet\nhttps://github.com/jsdom/jsdom/issues/3141\ntherefore we got a workaround, so it works nicely when consumed from jsdom-polyfill package",
+    "url": "https://github.com/jsdom/jsdom/issues/3141",
+    "rank": 12
+  },
+  {
+    "id": "porsche-design-syste-getonlychildofkindht-jsdom-2998-c0fbfa",
+    "repo": "porsche-design-system/porsche-design-system",
+    "path": "packages/components/src/utils/validation/getOnlyChildOfKindHTMLElementOrThrow.spec.ts",
+    "text": "TODO: workaround until jsdom actually returns null for this case\nhttps://github.com/jsdom/jsdom/issues/2998",
+    "url": "https://github.com/jsdom/jsdom/issues/2998",
+    "rank": 12
+  },
+  {
+    "id": "airnode-import-jest-6914-dec884",
+    "repo": "api3dao/airnode",
+    "path": "packages/airnode-node/test/helpers/import.ts",
+    "text": "Sometimes Jest can have issues when trying to spy on an internal module. Import\nand use this function as a workaround at the top of your test.\n\nCredit: https://github.com/facebook/jest/issues/6914#issuecomment-654710111",
+    "url": "https://github.com/facebook/jest/issues/6914",
+    "rank": 12
+  },
+  {
+    "id": "airnode-set-define-property-jest-6914-7af5c3",
+    "repo": "api3dao/airnode",
+    "path": "packages/airnode-node/test/setup/init/set-define-property.ts",
+    "text": "Sometimes Jest can have issues when trying to spy on an internal module. Import\nand use this function as a workaround at the top of your test.\n\nCredit: https://github.com/facebook/jest/issues/6914#issuecomment-654710111",
+    "url": "https://github.com/facebook/jest/issues/6914",
+    "rank": 12
+  },
+  {
+    "id": "tsl-nounnecessaryconditi-typescript-37160-4e930e",
+    "repo": "ArnaudBarre/tsl",
+    "path": "src/rules/noUnnecessaryCondition/noUnnecessaryCondition.ts",
+    "text": "Checks that a binary expression is necessarily conditional, reports otherwise.\nIf both sides of the binary expression are literal values, it's not a necessary condition.\n\nNOTE: It's also unnecessary if the types that don't overlap at all\nbut that case is handled by the Typescript compiler itself.\nKnown exceptions:\n- https://github.com/microsoft/TypeScript/issues/32627\n- https://github.com/microsoft/TypeScript/issues/37160 (handled)",
+    "url": "https://github.com/microsoft/TypeScript/issues/37160",
+    "rank": 12
+  },
+  {
+    "id": "tsl-nounnecessaryconditi-typescript-37160-88631a",
+    "repo": "ArnaudBarre/tsl",
+    "path": "src/rules/noUnnecessaryCondition/noUnnecessaryCondition.test.ts",
+    "text": "Workaround https://github.com/microsoft/TypeScript/issues/37160",
+    "url": "https://github.com/microsoft/TypeScript/issues/37160",
+    "rank": 12
+  },
+  {
+    "id": "rrod-errors-typescript-13965-7ab92b",
+    "repo": "Maarten88/rrod",
+    "path": "src/Webapp/ClientApp/lib/signalr/Errors.ts",
+    "text": "Workaround issue in Typescript compiler\nhttps://github.com/Microsoft/TypeScript/issues/13965#issuecomment-278570200",
+    "url": "https://github.com/Microsoft/TypeScript/issues/13965",
+    "rank": 12
+  },
+  {
+    "id": "xxscreeps-index-typescript-10530-5fb7f5",
+    "repo": "laverdet/xxscreeps",
+    "path": "packages/xxscreeps/schema/index.ts",
+    "text": "Workaround for TypeScript bug:\nhttps://github.com/microsoft/TypeScript/issues/10530",
+    "url": "https://github.com/microsoft/TypeScript/issues/10530",
+    "rank": 12
+  },
+  {
+    "id": "legend-studio-cjs-zipkin-typescript-49298-dfc91d",
+    "repo": "finos/legend-studio",
+    "path": "packages/legend-extension-tracer-zipkin/src/CJS__Zipkin.cts",
+    "text": "Previously, these exports rely on ES module interop to expose `default` export\nproperly. But since we use `ESM` for Typescript resolution now, we lose this\nso we have to workaround by importing these and re-export them from CJS\n\nTODO: remove these when the package properly work with Typescript's nodenext\nmodule resolution\n\n@workaround ESM\nSee https://github.com/microsoft/TypeScript/issues/49298\n\nIn addition to that, due to our upgrade to Typescript 5.0, we are forced to enable\n--verbatimModuleSyntax flag, so we have to use CommonJS syntax in this file\nSee https://devblogs.microsoft.com/typescript/announcing-typescript-5-0/#verbatimmodulesyntax",
+    "url": "https://github.com/microsoft/TypeScript/issues/49298",
+    "rank": 12
+  },
+  {
+    "id": "exoproc-errors-typescript-13965-58a263",
+    "repo": "woldann/exoproc",
+    "path": "packages/utils/src/errors.ts",
+    "text": "Workaround for https://github.com/microsoft/TypeScript/issues/13965",
+    "url": "https://github.com/microsoft/TypeScript/issues/13965",
+    "rank": 12
+  },
+  {
+    "id": "linkedin-api-js-clie-restli-client-typescript-36390-d18fc2",
+    "repo": "linkedin-developers/linkedin-api-js-client",
+    "path": "lib/restli-client.ts",
+    "text": "This as any[] workaround is due to this issue: https://github.com/microsoft/TypeScript/issues/36390",
+    "url": "https://github.com/microsoft/TypeScript/issues/36390",
+    "rank": 12
+  },
+  {
+    "id": "fcl-js-sdk-babel-8361-e0c71c",
+    "repo": "onflow/fcl-js",
+    "path": "packages/sdk/src/sdk.ts",
+    "text": "Workaround for babel https://github.com/babel/babel/issues/8361",
+    "url": "https://github.com/babel/babel/issues/8361",
+    "rank": 12
+  },
+  {
+    "id": "vite-env-only-transform-babel-11889-c9f534",
+    "repo": "pcattori/vite-env-only",
+    "path": "src/macro/transform.ts",
+    "text": "Workaround for `path.buildCodeFrameError`\nSee:\n- https://github.com/babel/babel/issues/11889\n- https://github.com/babel/babel/issues/11350#issuecomment-606169054\n@ts-expect-error `@types/babel__core` is missing types for `File`",
+    "url": "https://github.com/babel/babel/issues/11889",
+    "rank": 12
+  },
+  {
+    "id": "design-system-setreactinputvalue-react-10135-abdcf8",
+    "repo": "equinor/design-system",
+    "path": "packages/eds-utils/src/utils/setReactInputValue.ts",
+    "text": "Workaround\nReact ignores 'dispathEvent' on input/textarea, see https://github.com/facebook/react/issues/10135",
+    "url": "https://github.com/facebook/react/issues/10135",
+    "rank": 12
+  },
+  {
+    "id": "venice-zod-function-utils-zod-1264-77aee4",
+    "repo": "alkafinance/venice",
+    "path": "packages/util/zod-function-utils.ts",
+    "text": "Workaround zod limitation @see https://github.com/colinhacks/zod/issues/1264",
+    "url": "https://github.com/colinhacks/zod/issues/1264",
+    "rank": 12
+  },
+  {
+    "id": "smashtest-browserinstance-sinon-2082-3c4813",
+    "repo": "smashtestio/smashtest",
+    "path": "src/packages/js/browserinstance.ts",
+    "text": "Sinon doesn't stub fetch, for no explicit reason. This is a\nfeasible workaround.\nRef: https://github.com/sinonjs/sinon/issues/2082#issuecomment-586552184",
+    "url": "https://github.com/sinonjs/sinon/issues/2082",
+    "rank": 12
+  },
+  {
+    "id": "oak-web-application-generics-typescript-31501-bfbcca",
+    "repo": "oaknational/Oak-Web-Application",
+    "path": "src/utils/generics.ts",
+    "text": "There seems to be a TS bug where calling Omit discriminated union\nwill \"flatten\" the type into a regular union\n\nworkaround copied from here:\nhttps://github.com/microsoft/TypeScript/issues/31501",
+    "url": "https://github.com/microsoft/TypeScript/issues/31501",
+    "rank": 11
+  },
+  {
+    "id": "accounts-typing-typescript-31501-b66fe1",
+    "repo": "MetaMask/accounts",
+    "path": "packages/keyring-utils/src/typing.ts",
+    "text": "Omit keys from a union type.\n\nThe normal `Omit` type does not distribute over unions. So we use this\nworkaround that applies `Omit` to each member of the union.\n\nSee: <https://github.com/microsoft/TypeScript/issues/31501#issuecomment-1280579305>",
+    "url": "https://github.com/microsoft/TypeScript/issues/31501",
+    "rank": 11
+  },
+  {
+    "id": "cord-js-diddocument-typescript-26255-883327",
+    "repo": "dhiway/cord.js",
+    "path": "packages/types/src/DidDocument.ts",
+    "text": "`as unknown as string[]` is a workaround for https://github.com/microsoft/TypeScript/issues/26255",
+    "url": "https://github.com/microsoft/TypeScript/issues/26255",
+    "rank": 11
+  },
+  {
+    "id": "sdk-js-diddetails-typescript-26255-0b725a",
+    "repo": "KILTprotocol/sdk-js",
+    "path": "packages/did/src/DidDetails/DidDetails.ts",
+    "text": "`as unknown as string[]` is a workaround for https://github.com/microsoft/TypeScript/issues/26255",
+    "url": "https://github.com/microsoft/TypeScript/issues/26255",
+    "rank": 11
+  },
+  {
+    "id": "financial-app-validationmessage-typescript-21517-284cfe",
+    "repo": "Sebazzz/financial-app",
+    "path": "src/App/js/AppFramework/Forms/ValidationMessage.ts",
+    "text": "Workaround for issue: https://github.com/Microsoft/TypeScript/issues/21517",
+    "url": "https://github.com/Microsoft/TypeScript/issues/21517",
+    "rank": 11
+  },
+  {
+    "id": "uploader-prototype-object-typescript-14409-2d89a9",
+    "repo": "unsplash/uploader-prototype",
+    "path": "src/helpers/object.ts",
+    "text": "We cast spreaded objects to any to workaround TS issue when spreading generic objects\nhttps://github.com/Microsoft/TypeScript/issues/14409",
+    "url": "https://github.com/Microsoft/TypeScript/issues/14409",
+    "rank": 11
+  },
+  {
+    "id": "aws-cognito-boilerpl-utils-webpack-6680-2e7678",
+    "repo": "trackit/aws-cognito-boilerplate",
+    "path": "src/shared/utils.ts",
+    "text": "We unfornately have to apply this workaround because Webpack performs\na static analyse at build time. It doesn't try to infer variables.\nFor more information check this issue: https://github.com/webpack/webpack/issues/6680#issuecomment-370800037",
+    "url": "https://github.com/webpack/webpack/issues/6680",
+    "rank": 11
+  },
+  {
+    "id": "commonground-axios-axios-5929-548ad5",
+    "repo": "Common-Ground-DAO/commonground",
+    "path": "srv/util/axios.ts",
+    "text": "Workaround for the Node >=19 default `keepAlive: true` agents: a socket the\nserver has already FIN'd stays in the pool and the next request on it fails\nwith ECONNRESET / \"socket hang up\".\nSources:\nhttps://github.com/axios/axios/issues/5929 due to https://github.com/nodejs/node/issues/47130\n\nRe-checked 2026-08-04 on Node 24 + axios 1.19.0 \u2014 still needed:\n- nodejs/node#47130 was closed *as not planned* (2024-07-22), labelled \"known\nlimitation\"; nodejs/node#55170 (in 20.18.0) only narrowed the race window.\n- axios/axios#6113 collects reports on Node 22.12 with axios 1.9; the axios\nmaintainer's own advice there (2025-08-27) is exactly this `keepAlive: false`\nagent pair. The axios 1.7\u21921.19 changelog contains no fix for it (only\nkeep-alive *listener leak* fixes, #10788/#10576).\n- The upstream alternative is dropping the http adapter for undici/fetch,\nwhich is a bigger change than this workstream covers.\nDrop this only once Node itself changes the pooling behaviour, or once the\nbackend moves to axios' fetch adapter.",
+    "url": "https://github.com/axios/axios/issues/5929",
+    "rank": 11
+  },
+  {
+    "id": "coalesce-api-client-axios-2468-22b3be",
+    "repo": "IntelliTect/Coalesce",
+    "path": "src/coalesce-vue/src/api-client.ts",
+    "text": "Workaround for https://github.com/axios/axios/issues/2468.\nPrepend the baseURL if not already present\n(It might be present e.g. if the above issue gets fixed).",
+    "url": "https://github.com/axios/axios/issues/2468",
+    "rank": 11
+  },
+  {
+    "id": "octuple-grid-types-react-17883-60fb60",
+    "repo": "EightfoldAI/octuple",
+    "path": "src/components/Grid/Grid.types.ts",
+    "text": "React 18 typing error workaround. Make `placeholder` optional.\nThis type was improperly removed from the public `HTMLDivElement`/`HTMLElement` API in React 18.\nNot entirely sure why this effects `Row` and `Col` components, but it does.\nProbably because of the `OcBaseProps<HTMLDivElement>` type and `Col`/`Row` tags are shadowed in React somewhere.\nhttps://github.com/facebook/react/issues/17883\n@private Internal usage only.",
+    "url": "https://github.com/facebook/react/issues/17883",
+    "rank": 11
+  },
+  {
+    "id": "perfcompare-overtimeloader-react-router-11864-9a9cd4",
+    "repo": "mozilla/perfcompare",
+    "path": "src/components/CompareResults/overTimeLoader.ts",
+    "text": "This counter is incremented for each call of the loader. This allows the\ncomponents to know when a new load happened and use it in keys.\nEssentially a workaround to https://github.com/remix-run/react-router/issues/11864",
+    "url": "https://github.com/remix-run/react-router/issues/11864",
+    "rank": 11
+  },
+  {
+    "id": "ai-cli-cli-options-yargs-1116-7f1bf3",
+    "repo": "callstack/ai-cli",
+    "path": "src/commands/chat/cli-options.ts",
+    "text": "@ts-expect-error: yargs workaround. See: https://github.com/yargs/yargs/issues/1116#issuecomment-568297110",
+    "url": "https://github.com/yargs/yargs/issues/1116",
+    "rank": 11
+  },
+  {
+    "id": "typescript-template-jest-config-ts-jest-917-293144",
+    "repo": "johnmartel/typescript-template",
+    "path": "jest.config.ts",
+    "text": "this is a workaround since enabling coverage breaks sourceMaps\nSee: https://github.com/kulshekhar/ts-jest/issues/917\nSee: https://github.com/facebook/jest/issues/5739",
+    "url": "https://github.com/kulshekhar/ts-jest/issues/917",
+    "rank": 10
+  },
+  {
+    "id": "lxdhub-app-controller-spec-jest-1377-2d6828",
+    "repo": "erickeller/lxdhub",
+    "path": "packages/api/src/app.controller.spec.ts",
+    "text": "workaround for async error catching\nhttps://github.com/facebook/jest/issues/1377",
+    "url": "https://github.com/facebook/jest/issues/1377",
+    "rank": 10
+  },
+  {
+    "id": "lxdhub-image-service-spec-jest-1377-e2b0a8",
+    "repo": "erickeller/lxdhub",
+    "path": "packages/api/src/image/image.service.spec.ts",
+    "text": "workaround for async error catching\nhttps://github.com/facebook/jest/issues/1377",
+    "url": "https://github.com/facebook/jest/issues/1377",
+    "rank": 10
+  },
+  {
+    "id": "hyperlink-middleware-watcher-spec-jest-5266-95c3ea",
+    "repo": "sneko/hyperlink-middleware",
+    "path": "test/watcher.spec.ts",
+    "text": "[WORKAROUND] For any reason JSDOM is complaining when using the `setTimeout()` in a click event and logs a lot of errors\nthat does not break the test, so temporary we silent the `console.error` :) ... sorry about that but I didn't find a way to make it working!\nRefs:\n- https://github.com/jsdom/jsdom/issues/2112\n- https://github.com/facebook/jest/issues/5266",
+    "url": "https://github.com/facebook/jest/issues/5266",
+    "rank": 10
+  },
+  {
+    "id": "benign-npm-package-1-evmunsignedtx-test-jest-12377-514dec",
+    "repo": "MinhPham131204/benign-npm-package-1",
+    "path": "bitgo-forks-avalanchejs/src/vms/common/evmUnsignedTx.test.ts",
+    "text": "workaround until this jest bug (https://github.com/facebook/jest/issues/12377) gets fixed\njest fails to parse bigints in the tx.ins, so we check the tx properties' byte representation instead",
+    "url": "https://github.com/facebook/jest/issues/12377",
+    "rank": 10
+  },
+  {
+    "id": "sstx-helloworld-projenrc-typescript-eslint-251-a9171c",
+    "repo": "ajmokotoff/SSTx-Helloworld",
+    "path": "typescript/ec2-instance-connect-endpoint/.projenrc.ts",
+    "text": "reset tsconfigRootDir to null as a workaround for eslint CLI\nsee https://github.com/typescript-eslint/typescript-eslint/issues/251#issuecomment-493187240",
+    "url": "https://github.com/typescript-eslint/typescript-eslint/issues/251",
+    "rank": 10
+  },
+  {
+    "id": "linter-no-floating-promises-typescript-eslint-11947-66e4c4",
+    "repo": "virajp/linter",
+    "path": "src/plugins/typescript/rules/no-floating-promises.ts",
+    "text": "Workaround for https://github.com/typescript-eslint/typescript-eslint/issues/11947",
+    "url": "https://github.com/typescript-eslint/typescript-eslint/issues/11947",
+    "rank": 10
+  },
+  {
+    "id": "linter-no-unnecessary-condi-typescript-37160-dadb82",
+    "repo": "virajp/linter",
+    "path": "src/plugins/typescript/rules/no-unnecessary-condition.ts",
+    "text": "Checks that a binary expression is necessarily conditional, reports otherwise.\nIf both sides of the binary expression are literal values, it's not a necessary condition.\n\nNOTE: It's also unnecessary if the types that don't overlap at all\nbut that case is handled by the Typescript compiler itself.\nKnown exceptions:\n- https://github.com/microsoft/TypeScript/issues/32627\n- https://github.com/microsoft/TypeScript/issues/37160 (handled)",
+    "url": "https://github.com/microsoft/TypeScript/issues/37160",
+    "rank": 10
+  },
+  {
+    "id": "teamcity-ui-object-typescript-12870-f6c6fb",
+    "repo": "JetBrains/teamcity-ui",
+    "path": "src/utils/object.ts",
+    "text": "Workaround for https://github.com/Microsoft/TypeScript/issues/12870",
+    "url": "https://github.com/Microsoft/TypeScript/issues/12870",
+    "rank": 10
+  },
+  {
+    "id": "solidports-index-babel-11464-e8606d",
+    "repo": "lovrozagar/solidports",
+    "path": "packages/recharts/src/index.ts",
+    "text": "eslint-disable import/no-cycle\n\"export type\" declarations on separate lines are in use to workaround babel issue(s) 11465 12578\nsee https://github.com/babel/babel/issues/11464#issuecomment-617606898",
+    "url": "https://github.com/babel/babel/issues/11464",
+    "rank": 10
+  },
+  {
+    "id": "jfs-core-httpclient-axios-736-2a71a2",
+    "repo": "elumeo/jfs-core",
+    "path": "src/API/HTTP/HttpClient.ts",
+    "text": "Because Axios does not allow data body during delete request we have to put this in the config as a workaround\n@See: https://github.com/axios/axios/issues/736",
+    "url": "https://github.com/axios/axios/issues/736",
+    "rank": 10
+  },
+  {
+    "id": "paymongo-paymongo-axios-1180-908ea0",
+    "repo": "paolotiu/paymongo",
+    "path": "packages/core/src/Paymongo/Paymongo.ts",
+    "text": "Workaround for axios not detecting evironment\nhttps://github.com/axios/axios/issues/1180#issuecomment-373268257",
+    "url": "https://github.com/axios/axios/issues/1180",
+    "rank": 10
+  },
+  {
+    "id": "plex-betaseries-webh-betaseries-axios-5311-0360da",
+    "repo": "Thilas/plex-betaseries-webhook",
+    "path": "src/betaseries/betaseries.ts",
+    "text": "Workaround for https://github.com/axios/axios/issues/5311, \"br\" is not supported for now",
+    "url": "https://github.com/axios/axios/issues/5311",
+    "rank": 10
+  },
+  {
+    "id": "hmis-frontend-usesearchparamstate-react-router-8393-1a1eef",
+    "repo": "greenriver/hmis-frontend",
+    "path": "src/hooks/useSearchParamState.ts",
+    "text": "`navigate` instead of `useSearchParams` as workaround for https://github.com/remix-run/react-router/issues/8393",
+    "url": "https://github.com/remix-run/react-router/issues/8393",
+    "rank": 10
+  },
+  {
+    "id": "hmpps-allocate-key-w-validationmiddleware-zod-479-f3655d",
+    "repo": "ministryofjustice/hmpps-allocate-key-workers-ui",
+    "path": "server/middleware/validationMiddleware.ts",
+    "text": "Ensure that all parts of the schema get tried and can fail before exiting schema checks - this ensures we don't have to\nhave complicated schemas if we want to both ensure the order of fields and have all the schema validation run\nmore info regarding this issue and workaround on: https://github.com/colinhacks/zod/issues/479#issuecomment-2067278879",
+    "url": "https://github.com/colinhacks/zod/issues/479",
+    "rank": 10
+  },
+  {
+    "id": "phyexdb-user-type-zod-479-570723",
+    "repo": "PhyExDB/PhyExDB",
+    "path": "shared/types/User.type.ts",
+    "text": "Validates that the password and confirmPassword fields match.\n\nWorkaround, see https://github.com/colinhacks/zod/issues/479#issuecomment-2429834215",
+    "url": "https://github.com/colinhacks/zod/issues/479",
+    "rank": 10
+  },
+  {
+    "id": "genshin-list-schema-zod-4143-b65044",
+    "repo": "swelden/genshin-list",
+    "path": "backend/schema.ts",
+    "text": "Using a workaround to keep function type for a Zod schema (see https://github.com/colinhacks/zod/issues/4143#issuecomment-2845134912)",
+    "url": "https://github.com/colinhacks/zod/issues/4143",
+    "rank": 10
+  },
+  {
+    "id": "layerfig-types-zod-5069-dd72f4",
+    "repo": "raulfdm/layerfig",
+    "path": "packages/config/src/types.ts",
+    "text": "This transformation is needed because we're dealing with process.env in most of the cases.\nIt seems that process.env (for NodeJS environment) isn't a plain object for zod so\nit'll never validate correctly.\n\nSo this is a workaround to always \"spread\" the received object and transform it into a plain object.\n@see https://github.com/colinhacks/zod/issues/5069#issuecomment-3166763647",
+    "url": "https://github.com/colinhacks/zod/issues/5069",
+    "rank": 10
+  },
+  {
+    "id": "elpas-schema-zod-149-81fccd",
+    "repo": "kisaragi-hiu/elpas",
+    "path": "data/schema.ts",
+    "text": "Tuples cannot have optional elements. This is the workaround.\nhttps://github.com/colinhacks/zod/issues/149",
+    "url": "https://github.com/colinhacks/zod/issues/149",
+    "rank": 10
+  },
+  {
+    "id": "desktop-usefetchclient-zod-493-643f15",
+    "repo": "Dust-Mail/desktop",
+    "path": "src/utils/hooks/useFetchClient.ts",
+    "text": "We have to do this ugly little workaround because the zod unknown parser returns an optional unknown in its ts type.\nSee https://github.com/colinhacks/zod/issues/493",
+    "url": "https://github.com/colinhacks/zod/issues/493",
+    "rank": 10
+  },
+  {
+    "id": "nextnetlogintest-utils-zod-454-45e3ec",
+    "repo": "marketen08/nextnetlogintest",
+    "path": "src/lib/utils.ts",
+    "text": "eslint-disable-next-line @typescript-eslint/no-explicit-any\nfunction extendZodEffects<T extends z.ZodEffects<any>>(schema: T, extension: z.ZodSchema) {\n// We can't use .extend() after .refine(), so this is a workaround\n// See https://github.com/colinhacks/zod/issues/454 for more details\nreturn schema.superRefine((value, ctx) => {\nconst result = extension.safeParse(value)\nif (!result.success) {\nresult.error.errors.forEach((issue) => ctx.addIssue(issue))\n}\nreturn result.success\n})\n}",
+    "url": "https://github.com/colinhacks/zod/issues/454",
+    "rank": 10
+  },
+  {
+    "id": "fgo-item-planner-zod-zod-1118-79dcd6",
+    "repo": "steven-mt/fgo-item-planner",
+    "path": "app/_utils/zod.ts",
+    "text": "Gives an enum of numbers as `z.enum` only can declare a schema with string\nvalues.\n\nThis workaround is taken from {@link https://github.com/colinhacks/zod/issues/1118#issuecomment-1235065111},\nthough a `z.coerce` has been added so it can accept numbers as strings, such\nas those in object keys.\n\n@param values\n@returns",
+    "url": "https://github.com/colinhacks/zod/issues/1118",
+    "rank": 10
+  },
+  {
+    "id": "recnet-invite-code-zod-1630-7a887f",
+    "repo": "lil-lab/recnet",
+    "path": "libs/recnet-api-model/src/lib/api/invite-code.ts",
+    "text": "ref: https://github.com/colinhacks/zod/issues/1630#issuecomment-1710498376\nsince z.coerce.boolean will parse \"false\" as true, need this workaround for api to properly parse \"false\" as false",
+    "url": "https://github.com/colinhacks/zod/issues/1630",
+    "rank": 10
+  },
+  {
+    "id": "atoti-ui-migration-adderrortoreport-lodash-3414-bcb1e4",
+    "repo": "activeviam/atoti-ui-migration",
+    "path": "src/_addErrorToReport.ts",
+    "text": "`_set` would normally be used here, however `fileId` could be a numerical string that `_set` would interpret as an index in an array instead of an object key\nsee https://github.com/lodash/lodash/issues/3414#issuecomment-334655702\nUsing `_setWith` is the recommended workaround.",
+    "url": "https://github.com/lodash/lodash/issues/3414",
+    "rank": 10
+  },
+  {
+    "id": "atoti-ui-migration-addcorruptfileerror-lodash-3414-0cc066",
+    "repo": "activeviam/atoti-ui-migration",
+    "path": "src/_addCorruptFileErrorToReport.ts",
+    "text": "`_set` would normally be used here, however `fileId` could be a numerical string that `_set` would interpret as an index in an array instead of an object key\nsee https://github.com/lodash/lodash/issues/3414#issuecomment-334655702\nUsing `_setWith` is the recommended workaround.",
+    "url": "https://github.com/lodash/lodash/issues/3414",
+    "rank": 10
+  },
+  {
+    "id": "paracharts-ai-vite-config-immer-557-49413c",
+    "repo": "fizzstudio/ParaCharts",
+    "path": "ai.vite.config.ts",
+    "text": "WORKAROUND for immer.js esm (see https://github.com/immerjs/immer/issues/557)",
+    "url": "https://github.com/immerjs/immer/issues/557",
+    "rank": 10
+  },
+  {
+    "id": "next-cms-index-next-auth-572-399d2b",
+    "repo": "prodioslabs/next-cms",
+    "path": "packages/auth/src/index.ts",
+    "text": "When \"type\" is set to \"module\" in \"package.json\", the \"default\" export is an object on which\n\"default\" is a function. This is a workaround for esbuild to work with NextAuth.js.\n\nRead for more details:\n- https://github.com/nextauthjs/next-auth/issues/572\n- https://github.com/evanw/esbuild/issues/1719#issuecomment-953470495\n\n@ts-expect-error: NextAuth default export is an object on which `default` is a function",
+    "url": "https://github.com/nextauthjs/next-auth/issues/572",
+    "rank": 6
+  },
+  {
+    "id": "anychan-useautoupdate-react-20555-cf9cea",
+    "repo": "catamphetamine/anychan",
+    "path": "src/pages/Thread/useAutoUpdate.ts",
+    "text": "The cleanup function should deactivate the \"on-scroll-to\" trigger element.\nIn React 17, effect cleanup functions run \"asynchronously\", so\n`node.current` is `null` by the time the cleanup function is called.\nhttps://github.com/facebook/react/issues/20555\nhttps://reactjs.org/blog/2020/08/10/react-v17-rc.html#potential-issues\nOne workaround: using `useLayoutEffect()` instead of `useEffect()`.\nAnother workaround: snapshot `const element = node.current`.",
+    "url": "https://github.com/facebook/react/issues/20555",
+    "rank": 6
+  },
+  {
+    "id": "chakra-ui-vitest-setup-jsdom-2524-821755",
+    "repo": "chakra-ui/chakra-ui",
+    "path": "vitest.setup.ts",
+    "text": "Workaround https://github.com/jsdom/jsdom/issues/2524#issuecomment-897707183",
+    "url": "https://github.com/jsdom/jsdom/issues/2524",
+    "rank": 3
+  },
+  {
+    "id": "privacy-sexy-blobpolyfill-jsdom-2555-069778",
+    "repo": "undergroundwires/privacy.sexy",
+    "path": "tests/shared/bootstrap/BlobPolyfill.ts",
+    "text": "Workaround as `blob.text()` is not available in jsdom (https://github.com/jsdom/jsdom/issues/2555)",
+    "url": "https://github.com/jsdom/jsdom/issues/2555",
+    "rank": 3
+  },
+  {
+    "id": "pulumi-run-typescript-43329-a6b81b",
+    "repo": "pulumi/pulumi",
+    "path": "sdk/nodejs/cmd/run/run.ts",
+    "text": "Workaround for typescript transpiling dynamic import into `Promise.resolve().then(() => require`\nFollow this issue for progress on when we can remove this:\nhttps://github.com/microsoft/TypeScript/issues/43329\n\nWorkaround inspired by es-module-shims:\nhttps://github.com/guybedford/es-module-shims/blob/main/src/common.js#L21\n@internal\neslint-disable-next-line no-eval",
+    "url": "https://github.com/microsoft/TypeScript/issues/43329",
+    "rank": 3
+  },
+  {
+    "id": "js-ceramic-commit-id-babel-4452-764758",
+    "repo": "ceramicnetwork/js-ceramic",
+    "path": "packages/streamid/src/commit-id.ts",
+    "text": "WORKAROUND. Weird replacement for Symbol.hasInstance due to\nthis old bug in Babel https://github.com/babel/babel/issues/4452\nwhich is used by CRA, which is widely popular.",
+    "url": "https://github.com/babel/babel/issues/4452",
+    "rank": 2
+  },
+  {
+    "id": "babel-plugin-optimiz-strings-babel-9242-988b53",
+    "repo": "merceyz/babel-plugin-optimize-clsx",
+    "path": "src/utils/strings.ts",
+    "text": "Workaround to get the cooked value\nhttps://github.com/babel/babel/issues/9242",
+    "url": "https://github.com/babel/babel/issues/9242",
+    "rank": 2
+  },
+  {
+    "id": "linkedin-api-js-clie-retry-and-intercepto-axios-5089-14a65a",
+    "repo": "linkedin-developers/linkedin-api-js-client",
+    "path": "examples/retry-and-interceptors.ts",
+    "text": "Resetting the config headers is a necessary workaround for retrying the request correctly.\nSee axios issue here: https://github.com/axios/axios/issues/5089",
+    "url": "https://github.com/axios/axios/issues/5089",
+    "rank": 2
+  },
+  {
+    "id": "react-streaming-usesuspense-react-24669-39bd0e",
+    "repo": "brillout/react-streaming",
+    "path": "src/shared/useSuspense.ts",
+    "text": "We need to use a cache to workaround [Bug: useId() not working inside <Suspense> #24669](https://github.com/facebook/react/issues/24669)",
+    "url": "https://github.com/facebook/react/issues/24669",
+    "rank": 2
+  },
+  {
+    "id": "apollo-utils-jest-config-base-jest-14305-e29cc8",
+    "repo": "apollographql/apollo-utils",
+    "path": "jest.config.base.ts",
+    "text": "Prettier 3 is incompatible with jest at the time of this writing and needed\nto generate inline snapshot tests. As a temporary workaround, we use\nprettier v2 for Jest to allow inline snapshots to continue working.\nSee https://jestjs.io/docs/configuration#prettierpath-string for more info\non this fix and https://github.com/jestjs/jest/issues/14305 for tracking\nthis issue.",
+    "url": "https://github.com/jestjs/jest/issues/14305",
+    "rank": 1
+  },
+  {
+    "id": "jest-trx-results-pro-trx-generator-jest-6924-c14681",
+    "repo": "no23reason/jest-trx-results-processor",
+    "path": "src/trx-generator.ts",
+    "text": "workaround for https://github.com/facebook/jest/issues/6924",
+    "url": "https://github.com/facebook/jest/issues/6924",
+    "rank": 1
+  },
+  {
+    "id": "ecmarkdown-node-types-typescript-39556-b7e148",
+    "repo": "tc39/ecmarkdown",
+    "path": "src/node-types.ts",
+    "text": "I know this looks like it shouldn't do anything, but it's a workaround for a deficiency of the built-in omit.\nSee https://github.com/microsoft/TypeScript/issues/39556",
+    "url": "https://github.com/microsoft/TypeScript/issues/39556",
+    "rank": 1
+  },
+  {
+    "id": "descope-js-sdk-typescript-42873-fab8f6",
+    "repo": "descope/descope-js",
+    "path": "packages/sdks/vue-sdk/src/sdk.ts",
+    "text": "workaround for TS issue https://github.com/microsoft/TypeScript/issues/42873\neslint-disable-next-line",
+    "url": "https://github.com/microsoft/TypeScript/issues/42873",
+    "rank": 1
+  },
+  {
+    "id": "financial-app-budgetpage-typescript-20215-4773d1",
+    "repo": "Sebazzz/financial-app",
+    "path": "src/App/js/App/Pages/Report/BudgetPage.ts",
+    "text": "TODO: workaround TS bug https://github.com/Microsoft/TypeScript/issues/20215",
+    "url": "https://github.com/Microsoft/TypeScript/issues/20215",
+    "rank": 1
+  },
+  {
+    "id": "managementportal-operators-typescript-16069-9d92d4",
+    "repo": "RADAR-base/ManagementPortal",
+    "path": "src/main/webapp/app/core/util/operators.ts",
+    "text": "Function used to workaround https://github.com/microsoft/TypeScript/issues/16069\nes2019 alternative `const filteredArr = myArr.flatMap((x) => x ? x : []);`",
+    "url": "https://github.com/microsoft/TypeScript/issues/16069",
+    "rank": 1
+  },
+  {
+    "id": "descope-js-index-typescript-42873-fb75b2",
+    "repo": "descope/descope-js",
+    "path": "packages/widgets/user-profile-widget/src/lib/index.ts",
+    "text": "workaround for https://github.com/microsoft/TypeScript/issues/42873",
+    "url": "https://github.com/microsoft/TypeScript/issues/42873",
+    "rank": 1
+  },
+  {
+    "id": "financial-app-sheetstatisticspage-typescript-20215-d72df1",
+    "repo": "Sebazzz/financial-app",
+    "path": "src/App/js/App/Pages/Archive/SheetStatisticsPage.ts",
+    "text": "TODO: workaround TS bug https://github.com/Microsoft/TypeScript/issues/20215",
+    "url": "https://github.com/Microsoft/TypeScript/issues/20215",
+    "rank": 1
+  },
+  {
+    "id": "micro-easy-utils-typescript-19370-368208",
+    "repo": "hyanmandian/micro-easy",
+    "path": "src/utils.ts",
+    "text": "workaround to fix MessageEvent type: https://github.com/Microsoft/TypeScript/issues/19370",
+    "url": "https://github.com/Microsoft/TypeScript/issues/19370",
+    "rank": 1
+  },
+  {
+    "id": "agds-next-useid-webpack-14814-b17d36",
+    "repo": "agriculturegovau/agds-next",
+    "path": "packages/react/src/core/utils/useId/useId.ts",
+    "text": "Workaround for https://github.com/webpack/webpack/issues/14814\nhttps://github.com/eps1lon/material-ui/blob/8d5f135b4d7a58253a99ab56dce4ac8de61f5dc1/packages/mui-utils/src/useId.ts#L21\neslint-disable-next-line @typescript-eslint/no-explicit-any",
+    "url": "https://github.com/webpack/webpack/issues/14814",
+    "rank": 1
+  },
+  {
+    "id": "ornament-decorators-babel-16373-d2a12e",
+    "repo": "SirPepe/ornament",
+    "path": "src/decorators.ts",
+    "text": "Instances will most likely end up with a few extra class fields like\n[ORNAMENT_EVENT_BUS_KEY] and [ORNAMENT_INTERNALS_KEY] containing\nthe event target for the event bus and the ElementInternals. But\nbecause these fields may need to be accessed before the class\ndeclarations, including this code, finish initializing (or they may be\nnever needed), relevant functions just slap them on instances if and\nwhen they become important. And because TypeScript can't do anything\nwith the mixin class type, there is no *real* reason to have any code\nrelated to the event targets or internals storage here, but *if* TS\nworked as advertised, the lines below would accurately describe the\nobservable effects the program has:\n[ORNAMENT_EVENT_BUS_KEY]!: EventTarget;\n[ORNAMENT_INTERNALS_KEY]!: ElementInternals;\nMay 2024: a workaround for a plugin ordering issue in babel requires\nthe line above to be commented out. See the entire thread at\nhttps://github.com/babel/babel/issues/16373#issuecomment-2017480546",
+    "url": "https://github.com/babel/babel/issues/16373",
+    "rank": 1
+  },
+  {
+    "id": "amplify-s3-chunk-upl-axios-http-handler-axios-1535-35ce03",
+    "repo": "walvekarnikhil/amplify-s3-chunk-upload",
+    "path": "src/axios-http-handler.ts",
+    "text": "If the POST request body is empty but content-type header is set, axios is forcibly removing it\nSee https://github.com/axios/axios/issues/1535 and refusing to fix it https://github.com/axios/axios/issues/755\nThis change is a workaround to set the data as null (instead of undefined) to prevent axios from\nremoving the content-type header. Link for the source code\nhttps://github.com/axios/axios/blob/dc4bc49673943e35280e5df831f5c3d0347a9393/lib/adapters/xhr.js#L121-L123",
+    "url": "https://github.com/axios/axios/issues/1535",
+    "rank": 1
+  },
+  {
+    "id": "magic-hour-node-zod-zod-3730-355ac5",
+    "repo": "magichourhq/magic-hour-node",
+    "path": "src/core/zod.ts",
+    "text": "Workaround because the type zod infers from z.any() allows undefined\nhttps://github.com/colinhacks/zod/issues/3730",
+    "url": "https://github.com/colinhacks/zod/issues/3730",
+    "rank": 1
+  },
+  {
+    "id": "regsync-util-got-1090-d424a0",
+    "repo": "joebowbeer/regsync",
+    "path": "src/util.ts",
+    "text": "workaround for https://github.com/sindresorhus/got/issues/1090",
+    "url": "https://github.com/sindresorhus/got/issues/1090",
+    "rank": 1
+  },
+  {
+    "id": "todo-app-setuptests-msw-1625-c67a44",
+    "repo": "jansabbe/todo-app",
+    "path": "frontend/src/setupTests.ts",
+    "text": "Workaround for native fetch/msw2.0: https://github.com/mswjs/msw/issues/1625",
+    "url": "https://github.com/mswjs/msw/issues/1625",
+    "rank": 1
+  },
+  {
+    "id": "svelte-summit-hydrate-svelte-4056-eaa873",
+    "repo": "CrownFramework/svelte-summit",
+    "path": "src/hydrate.ts",
+    "text": "Workaround for https://github.com/sveltejs/svelte/issues/4056",
+    "url": "https://github.com/sveltejs/svelte/issues/4056",
+    "rank": 1
+  },
+  {
+    "id": "merlyn-svelte-svelte-4056-2f2bbe",
+    "repo": "mattjennings/merlyn",
+    "path": "examples/megabot/src/lib/util/svelte.ts",
+    "text": "Workaround for https://github.com/sveltejs/svelte/issues/4056",
+    "url": "https://github.com/sveltejs/svelte/issues/4056",
+    "rank": 1
+  },
+  {
+    "id": "esmbly-run-test-yargs-1069-014920",
+    "repo": "esmbly/esmbly",
+    "path": "packages/cli/tests/commands/run.test.ts",
+    "text": "TODO: remove this workaround (issue: https://github.com/yargs/yargs/issues/1069)",
+    "url": "https://github.com/yargs/yargs/issues/1069",
+    "rank": 1
+  },
+  {
+    "id": "tezland-react-app-setuptests-jsdom-2555-aa014a",
+    "repo": "tz1and/tezland-react-app",
+    "path": "src/setupTests.ts",
+    "text": "Workaround for Blob.arrayBuffer not being in jsdom: https://github.com/jsdom/jsdom/issues/2555#issuecomment-1076466677",
+    "url": "https://github.com/jsdom/jsdom/issues/2555",
+    "rank": 0
+  },
+  {
+    "id": "one-game-createuserusecasehan-jest-14874-11039b",
+    "repo": "notaphplover/one-game",
+    "path": "packages/backend/apps/user/backend-user-application/src/users/application/handlers/CreateUserUseCaseHandler.spec.ts",
+    "text": "Ugly workaround until https://github.com/jestjs/jest/issues/14874 is provided in jest@30",
+    "url": "https://github.com/jestjs/jest/issues/14874",
+    "rank": 0
+  },
+  {
+    "id": "one-game-creategameusecasehan-jest-14874-7dbfc2",
+    "repo": "notaphplover/one-game",
+    "path": "packages/backend/apps/game/backend-game-application/src/games/application/handlers/CreateGameUseCaseHandler.spec.ts",
+    "text": "Ugly workaround until https://github.com/jestjs/jest/issues/14874 is provided in jest@30",
+    "url": "https://github.com/jestjs/jest/issues/14874",
+    "rank": 0
+  }
+]
