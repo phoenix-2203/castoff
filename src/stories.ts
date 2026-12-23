@@ -57,4 +57,8 @@ function readStep(story: Story, { role, result }: LogLine): void {
     Object.assign(story, { commit, fixedAt });
   }
   if (role === 'judge' && has('said')) story.said = (result as { said: Story['said'] }).said;
+  // The two versions that gave the verdict can be others than the two that were tried first.
+  if (role === 'judge' && has('versions') && story.versions !== null) {
+    story.versions = { ...story.versions, versions: (result as Versions).versions };
+  }
 }

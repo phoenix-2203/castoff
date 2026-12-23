@@ -86,6 +86,35 @@ describe('each part', () => {
     assert.match(needs, /run the project's own tests/);
   });
 
+  const ran = (version: string, code: number | null) => ({
+    ...{ version, install: 'normal', exitCodes: code === null ? null : [code, code, code], problem: code === null ? 'npm failed' : null },
+  });
+
+  test('update first needs a person, and says no more about the newer version than what was tested', () => {
+    const tested = [ran('30.1.3', 1), ran('31.0.1', 1), ran('31.3.0', 1), ran('32.0.0', 0)];
+    const report = writeReport('x', logOf(noteLines('later', 'update_first', { tested, updateTo: '32.0.0' })));
+    const needs = section(report, 'What needs you');
+    assert.match(needs, /- Update first: `o\/r`, `later\.js`.* The bug is in `jsdom 31\.0\.1`, which the project uses \(read from pnpm-lock\.yaml\)\./);
+    assert.match(needs, /The first one we tested without the bug is `jsdom 32\.0\.0`\./);
+    assert.match(needs, /Versions tried: `30\.1\.3` has the bug, `31\.0\.1` has the bug, `31\.3\.0` has the bug, `32\.0\.0` does not have it\n/);
+    assert.doesNotMatch(section(report, 'What is proven'), /later\.js/);
+    assert.match(section(report, 'Verdicts'), /\| `update_first` \| 1 \| 0 \|/);
+    assert.match(report, /^# 1 note got a verdict \(0 errors\) and 0 workarounds can come off/);
+  });
+
+  test('still needed lists the versions that were tried', () => {
+    const tested = [ran('30.1.3', 1), ran('31.0.1', 1), ran('31.3.0', null), ran('32.0.0', 2)];
+    const proven = section(writeReport('x', logOf(noteLines('broken', 'still_broken', { tested, updateTo: null }))), 'What is proven');
+    assert.match(proven, /Still needed\n\n- .*`31\.3\.0` could not be installed, `32\.0\.0` could not tell\n/);
+  });
+
+  test('the version that showed the bug is named, also when it was not the first one tried', () => {
+    const judged = { said: { old: 'a', current: 'b' }, versions: { old: '29.0.0', current: '31.0.1' } };
+    const [start, ...rest] = noteLines('good', 'healed', healed);
+    const lines = [start!, ...rest.slice(0, 2), { noteId: 'good', role: 'judge', event: 'step_done', result: judged }, ...rest.slice(2)];
+    assert.match(writeReport('x', logOf(lines)), /The bug is in `jsdom 29\.0\.0`, and gone in `jsdom 31\.0\.1`/);
+  });
+
   test('what went wrong and what was not tested', () => {
     const report = writeReport(
       'x',

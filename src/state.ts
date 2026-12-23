@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileWorkflowRunStore } from '@future-agi/omega-core';
@@ -19,6 +20,12 @@ export function prepareState(root: string): void {
 export function openStore(root: string, run: string, noteId: string): FileWorkflowRunStore {
   prepareState(root);
   return new FileWorkflowRunStore(join(noteDir(root, run, noteId), 'state.json'));
+}
+
+/** Where the Judge saves each version it has finished with this probe, inside one step of Omega's workflow. */
+export function versionsFile(root: string, run: string, noteId: string, probe: string): string {
+  const name = createHash('sha256').update(probe).digest('hex').slice(0, 16);
+  return join(noteDir(root, run, noteId), `versions-${name}.json`);
 }
 
 /** Forgets one note of a run, so that it starts again. */

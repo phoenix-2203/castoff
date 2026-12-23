@@ -28,6 +28,12 @@ export interface FakeWorldOptions {
   wanted?: string;
   /** What SonarQube says about each commit in our own repo. */
   sonar?: SonarPlan;
+  /** Versions of `buggy` with the day each came out. 1.0.0 and 2.0.0 if not said. */
+  published?: Record<string, string>;
+  /** The versions with the bug. Only 1.0.0 if not said. */
+  broken?: readonly string[];
+  /** Versions that npm cannot install. */
+  notInstallable?: readonly string[];
   /** npm refuses the current version unless it gets --legacy-peer-deps. */
   peerConflict?: boolean;
   /** Fake Tirion fails its first call with this message. */
@@ -61,6 +67,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
     body: 'Badly.',
     state: 'closed',
     state_reason: 'completed',
+    created_at: '2026-01-10T00:00:00Z',
     closed_at: '2026-02-01T00:00:00Z',
     ...options.issue,
   };
@@ -110,7 +117,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       await step('remover', () => { fs.writeFileSync(${JSON.stringify(FILE)}, 'one();\\ntwo();\\n'); say('Removed it.'); });
     }`;
 
-  const time = { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
+  const time = options.published ?? { '1.0.0': '2026-01-01T00:00:00Z', '2.0.0': '2026-03-01T00:00:00Z' };
   const npm = `${track}
     if (process.argv[2] === 'view' && process.argv[3] !== 'buggy') {
       console.log('"2.0.0"');
@@ -122,9 +129,14 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
         console.error('npm error code ERESOLVE');
         process.exit(1);
       }
+      if (${JSON.stringify(options.notInstallable ?? [])}.includes(buggy)) {
+        console.error('npm error code ETARGET');
+        process.exit(1);
+      }
       await step('install-' + buggy, () => {
         fs.mkdirSync('node_modules/buggy', { recursive: true });
-        fs.writeFileSync('node_modules/buggy/index.js', 'exports.broken = ' + (buggy === '1.0.0') + ';');
+        const isBroken = ${JSON.stringify(options.broken ?? ['1.0.0'])}.includes(buggy);
+        fs.writeFileSync('node_modules/buggy/index.js', 'exports.broken = ' + isBroken + ';');
       });
     }`;
 

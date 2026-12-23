@@ -45,10 +45,10 @@ test('live: the known real case is healed', { skip }, async (t) => {
     }
   }
 
-  const decision = decideVerdict(facts, {
-    old: old.map((run) => run.exitCode),
-    current: current.map((run) => run.exitCode),
-  });
+  const tested = [['30.1.3', old] as const, ['31.0.1', current] as const].map(([version, runs]) => ({
+    ...{ version, install: 'normal' as const, problem: null, exitCodes: runs.map((run) => run.exitCode) },
+  }));
+  const decision = decideVerdict(facts, tested, '31.0.1');
   t.diagnostic(`verdict: ${decision.verdict} (${decision.reason})`);
   assert.equal(decision.verdict, 'healed');
 });

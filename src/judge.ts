@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from './process.ts';
 import { RUNS_PER_VERSION } from './verdict.ts';
-import type { VersionPick } from './versions.ts';
-import { npmError } from './waiting.ts';
+import type { InstallWay } from './verdict.ts';
+import { npmError, WaitError } from './waiting.ts';
 
 export interface ProbeRequest {
   packageName: string;
@@ -26,16 +26,6 @@ export interface ProbeOptions {
   /** `normal` if not said. */
   install?: InstallWay;
   signal?: AbortSignal;
-}
-
-/** With `legacy-peer-deps`, npm accepts versions that do not allow each other as peers, but adds no missing peers. */
-export type InstallWay = 'normal' | 'legacy-peer-deps';
-
-export interface BothRuns {
-  old: ProbeRun[];
-  current: ProbeRun[];
-  /** How both versions were installed. */
-  install: InstallWay;
 }
 
 export interface ProbeRun {
@@ -75,33 +65,14 @@ export function npmEnv(emptyHome: string): Record<string, string> {
   return { PATH: process.env['PATH'] ?? '', HOME: emptyHome, TMPDIR: emptyHome };
 }
 
+/** npm could not install this version, and waiting does not help. */
+export class InstallError extends Error {}
+
 /** npm could not fit the peer dependencies together. Real projects do use such mixes. */
-class PeerConflictError extends Error {}
+export class PeerConflictError extends InstallError {}
 
 /** The error code, not the word alone: npm also warns about ERESOLVE when it fails for another reason. */
 const PEER_CONFLICT = /^npm (?:error|ERR!) code ERESOLVE\s*$|Cannot read properties of null \(reading 'edgesOut'\)/m;
-
-/**
- * Runs the probe on the old and the current version. Only that one version differs: the extras stay the same, and so
- * does the way of installing. When either has a peer conflict, both are done again with `legacy-peer-deps`.
- */
-export async function runBothVersions(
-  request: Omit<ProbeRequest, 'version'>,
-  versions: VersionPick,
-  options: Omit<ProbeOptions, 'install'> = {},
-): Promise<BothRuns> {
-  const runWith = async (install: InstallWay): Promise<BothRuns> => ({
-    old: await runProbe({ ...request, version: versions.old }, { ...options, install }),
-    current: await runProbe({ ...request, version: versions.current }, { ...options, install }),
-    install,
-  });
-  try {
-    return await runWith('normal');
-  } catch (error) {
-    if (!(error instanceof PeerConflictError)) throw error;
-    return runWith('legacy-peer-deps');
-  }
-}
 
 /**
  * Installs one package version in a fresh folder and runs the probe three times.
@@ -161,10 +132,11 @@ async function install(dir: string, home: string, spec: string, options: ProbeOp
     timeoutMs: options.installTimeoutMs ?? INSTALL_TIMEOUT_MS,
     signal: options.signal,
   });
-  if (result.timedOut) throw new Error(`${command} timed out`);
+  if (result.timedOut) throw new InstallError(`${command} timed out`);
   if (result.exitCode !== 0) {
     const what = `${command} exited ${result.exitCode ?? 'without a code'}`;
     if (PEER_CONFLICT.test(result.output)) throw new PeerConflictError(`${what}: ${result.output.trim()}`);
-    throw npmError(what, result.output);
+    const error = npmError(what, result.output);
+    throw error instanceof WaitError ? error : new InstallError(error.message);
   }
 }

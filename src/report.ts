@@ -8,12 +8,12 @@ import type { Review } from './review-log.ts';
 import { readRun } from './runs.ts';
 import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
-import { describeExitCodes } from './verdict.ts';
+import { describeExitCodes, readAnswer } from './verdict.ts';
 import type { Verdict } from './verdict.ts';
 import type { NoteResult } from './workflow.ts';
 
 const VERDICTS: readonly Verdict[] = [
-  ...(['healed', 'still_broken', 'not_reproduced', 'could_not_tell', 'flaky'] as const),
+  ...(['healed', 'update_first', 'still_broken', 'not_reproduced', 'could_not_tell', 'flaky'] as const),
   ...(['not_a_workaround', 'not_fixed_upstream', 'cannot_test', 'error'] as const),
 ];
 const NOT_RUN = "**The project's own tests were not run.**";
@@ -96,7 +96,7 @@ function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
   if (healed.length === 0) parts.push('No workaround was proven to be unnecessary.');
   if (broken.length > 0) {
     parts.push('### Still needed');
-    parts.push(list(broken.map((story) => `${describePlace(story)}. The bug is still in ${describeVersion(story, 'current')}${describeRepair(story)}`)));
+    parts.push(list(broken.map((story) => `${describePlace(story)}. The bug is still in ${describeVersion(story, 'current')}${describeTried(story)}${describeRepair(story)}`)));
   }
   return parts;
 }
@@ -114,8 +114,15 @@ function needsYou(stories: readonly Story[]): string[] {
     ...healed
       .filter(({ result }) => result!.patch === null)
       .map(({ id, result }) => `Write the patch for ${code(id)} by hand: ${plain(result!.remarks ?? 'there is none')}`),
+    ...withVerdict(stories, 'update_first').map(
+      (story) =>
+        `Update first: ${describePlace(story)}. The bug is in ${describeVersion(story, 'current')}. ` +
+        `The first one we tested without the bug is ${describeUpdate(story)}${describeTried(story)}${describeRepair(story)}`,
+    ),
     ...withVerdict(stories, 'not_reproduced').map(
-      (story) => `${describePlace(story)}. The probe did not show the bug in ${describeVersion(story, 'old')}, so it proves nothing${describeRepair(story)}`,
+      (story) =>
+        `${describePlace(story)}. The probe did not show the bug in ${describeVersion(story, 'old')}, so it proves nothing` +
+        `${describeTried(story)}${describeRepair(story)}`,
     ),
     ...withVerdict(stories, 'flaky').map((story) => `${describePlace(story)}. The runs disagree: ${plain(story.result!.reason)}${describeRepair(story)}`),
     ...(healed.some(({ result }) => result!.patch !== null)
@@ -205,6 +212,23 @@ function describeVersion({ versions }: Story, which: 'old' | 'current'): string 
   const { packageName, versions: numbers, currentFrom } = versions;
   const version = code(`${packageName} ${numbers[which]}`);
   return which === 'old' ? version : `${version}, which the project uses (read from ${plain(currentFrom[packageName] ?? 'an unknown place')})`;
+}
+
+function describeUpdate({ versions, result }: Story): string {
+  return code([versions?.packageName, result!.updateTo].filter(Boolean).join(' '));
+}
+
+const ANSWERS = {
+  ...{ bug: 'has the bug', clean: 'does not have it', unsure: 'could not tell' },
+  ...{ flaky: 'the runs disagree', unfinished: 'the probe did not finish' },
+};
+
+/** Goes after what is said about a note. Empty in logs from before more than two versions were tried. */
+function describeTried({ result }: Story): string {
+  const tested = result?.tested ?? [];
+  if (tested.length === 0) return '';
+  const versions = tested.map(({ version, exitCodes }) => `${code(version)} ${exitCodes === null ? 'could not be installed' : ANSWERS[readAnswer(exitCodes)]}`);
+  return `. Versions tried: ${versions.join(', ')}`;
 }
 
 function describeExtras({ versions }: Story): string[] {

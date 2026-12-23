@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { copyProbeKit } from './judge.ts';
 import { asData, DATA_RULE, editWithTirion } from './tirion.ts';
 import type { TirionOptions } from './tirion.ts';
-import type { VersionPick } from './versions.ts';
 
 export interface ProbeSubject {
   packageName: string;
@@ -43,12 +42,14 @@ export async function retryProbe(
   return { probe: edited.probe === probe ? null : edited.probe, answer: edited.answer };
 }
 
-/** Puts what the two versions printed in random order, without the version numbers in it. */
+/** Puts what the two versions printed in random order, without any of these version numbers in it. */
 export function mixRuns(
   said: { old: string; current: string },
-  versions: VersionPick,
+  versions: readonly string[],
 ): { runA: 'old' | 'current'; printed: [string, string] } {
-  const hide = (text: string) => text.replaceAll(versions.old, '[version]').replaceAll(versions.current, '[version]');
+  // The longest first, because 1.0.1 is also the start of 1.0.10.
+  const longestFirst = [...versions].sort((a, b) => b.length - a.length);
+  const hide = (text: string) => longestFirst.reduce((hidden, version) => hidden.replaceAll(version, '[version]'), text);
   const [old, current] = [hide(said.old), hide(said.current)];
   return randomInt(2) === 0 ? { runA: 'old', printed: [old, current] } : { runA: 'current', printed: [current, old] };
 }

@@ -25,20 +25,22 @@ import { asPlainText, merge, publish } from './gatekeeper.ts';
 import type { Proposal, Publication } from './gatekeeper.ts';
 import { readCurrentVersion, readIssue, readPublishDates, readSource } from './historian.ts';
 import type { LinkedIssue, Source } from './historian.ts';
-import { runBothVersions } from './judge.ts';
 import type { NightLog } from './night-log.ts';
 import type { Note } from './notes.ts';
-import { mixRuns, repairProbe, retryProbe, writeProbe } from './prover.ts';
+import { mixRuns, repairProbe, retryProbe, saveFile, writeProbe } from './prover.ts';
 import { createReader, parseReading, readerPrompt, TirionModelProvider } from './reader.ts';
 import type { Reading } from './reader.ts';
 import { writeRemovalPatch } from './remover.ts';
 import { readGate, waitForGate } from './sonar.ts';
 import type { GateResult } from './sonar.ts';
+import { versionsFile } from './state.ts';
 import { askTirion } from './tirion.ts';
-import { decideFromFacts, decideVerdict } from './verdict.ts';
-import type { Decision, IssueFacts, ProbeExitCodes } from './verdict.ts';
-import { pickVersions } from './versions.ts';
-import type { VersionPick } from './versions.ts';
+import { decideFromFacts, decideVerdict, sortTested } from './verdict.ts';
+import type { Decision, InstallWay, IssueFacts, ProbeExitCodes, Tested } from './verdict.ts';
+import { testVersions } from './version-tests.ts';
+import type { Attempt } from './version-tests.ts';
+import { planVersions } from './versions.ts';
+import type { VersionPick, VersionPlan } from './versions.ts';
 import { NoteClocks, WaitError } from './waiting.ts';
 import { errorText, work } from './work.ts';
 
@@ -78,6 +80,10 @@ export interface NoteResult extends Decision {
   gate: GateOutcome | null;
   /** The one repair of a probe that could not tell. Null when there was none, and absent in logs from before it existed. */
   secondTry?: SecondTry | null;
+  /** Every version the last probe ran on, from low to high. Absent when there was no probe, and in old logs. */
+  tested?: Tested[];
+  /** For `update_first`: the lowest newer version that was tested and does not have the bug. */
+  updateTo?: string | null;
 }
 
 export interface SecondTry {
@@ -114,7 +120,7 @@ interface Outputs {
     reading: Reading;
     /** Set when the note is decided without a probe. */
     decision: Decision | null;
-    versions: VersionPick | null;
+    versions: VersionPlan | null;
     extraPackages: Record<string, string>;
     /** What each package's current version was read from. */
     currentFrom: Record<string, string>;
@@ -136,10 +142,19 @@ type ToolStepName = keyof Outputs;
 
 interface Judged {
   decision: Decision;
+  /** The two versions that say most. The rest of this is about them, except `tested`. */
+  versions: VersionPick;
   exitCodes: ProbeExitCodes;
-  /** What the first run on each version printed. */
+  install: InstallWay;
+  /** What the first run on each of the two printed. */
   said: { old: string; current: string };
+  updateTo: string | null;
+  /** Every version that was tried. */
+  tested: Tested[];
 }
+
+/** npm can say a lot. The log has all of it. */
+const MAX_PROBLEM = 300;
 
 const READER_MS = 5 * 60_000;
 const PROVER_MS = 10 * 60_000;
@@ -185,11 +200,29 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
 
   const judge = async ({ facts, reading, versions, extraPackages }: Outputs['versions'], probe: string) => {
     const request = { packageName: reading.packageName!, extraPackages, probe };
-    const runs = await runBothVersions(request, versions!, { parentDir: workDir, signal });
-    const exitCodes = { old: runs.old.map((run) => run.exitCode), current: runs.current.map((run) => run.exitCode) };
-    const decision = decideVerdict(facts, exitCodes);
-    const said = { old: runs.old[0]!.output.trim(), current: runs.current[0]!.output.trim() };
-    return { output: { decision, exitCodes, said }, summary: { ...decision, exitCodes, install: runs.install, said } };
+    const file = versionsFile(root, context.run, note.id, probe);
+    const done = JSON.parse(await readFile(file, 'utf8').catch(() => '[]')) as Attempt[];
+    const onAttempt = async (attempt: Attempt) => {
+      done.push(attempt);
+      await saveFile(file, JSON.stringify(done));
+      const { version, install, exitCodes, problem, said } = attempt;
+      const about = { noteId: note.id, role: 'judge' };
+      if (exitCodes === null) log.write({ ...about, event: 'install_failed', result: { version, install, problem } });
+      else log.write({ ...about, event: 'version_tested', result: { version, install, exitCodes, said } });
+    };
+    const attempts = await testVersions(request, versions!, { parentDir: workDir, signal, done: [...done], onAttempt });
+    const { verdict, reason, ...judged } = decideVerdict(facts, attempts, versions!.current);
+    const saidOn = (version: string) => attempts.find((one) => one.version === version && one.install === judged.install)?.said ?? '';
+    const output: Judged = {
+      decision: { verdict, reason },
+      ...judged,
+      said: { old: saidOn(judged.versions.old), current: saidOn(judged.versions.current) },
+      tested: sortTested(attempts).map(({ version, install, exitCodes, problem }) => ({
+        ...{ version, install, exitCodes, problem: problem?.slice(0, MAX_PROBLEM) ?? null },
+      })),
+    };
+    const { decision, ...rest } = output;
+    return { output, summary: { ...decision, ...rest } as unknown as JsonValue };
   };
 
   /** The verdict was proved before these steps, so a problem in one is reported and does not change it. */
@@ -225,17 +258,18 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       step('issue', 'historian', async () => {
         const issue = await readIssue(note.url, signal);
         const source = await readSource(note, signal);
-        const { kind, state, stateReason, merged, fixedAt } = issue;
+        const { kind, state, stateReason, merged, openedAt, fixedAt } = issue;
         return {
           output: { issue, source, readerPrompt: readerPrompt(note, issue, source) },
-          summary: { kind, state, stateReason, merged, fixedAt, commit: source.commit },
+          summary: { kind, state, stateReason, merged, openedAt, fixedAt, commit: source.commit },
         };
       }),
       agentStep('reader', reader, { inputFrom: 'nodes.issue.content.readerPrompt' }),
       step('versions', 'historian', async ({ issue: { issue, source }, reader: answer }) => {
         const output = await lookUpVersions(note.repo, issue, source, parseReading(answer), signal);
         const { reading, versions, extraPackages, currentFrom, decision } = output;
-        const summary = { packageName: reading.packageName, versions: { ...versions }, extraPackages, currentFrom };
+        const { below = [], above = [], ...firstTwo } = versions ?? {};
+        const summary = { packageName: reading.packageName, versions: firstTwo, more: { below, above }, extraPackages, currentFrom };
         return { output, summary: { ...summary, decision: decision && { ...decision } } };
       }),
       step('prover', 'prover', async ({ issue: { issue }, versions: { reading } }) => {
@@ -246,7 +280,8 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       step('judge', 'judge', ({ versions, prover: { probe } }) => judge(versions, probe)),
       step('second_try', 'prover', async ({ issue: { issue }, versions: { reading, versions }, prover: { probe }, judge: { said } }) => {
         const subject = { ...reading, packageName: reading.packageName!, issue };
-        const { runA, printed } = mixRuns(said, versions!);
+        const { old, current, below, above } = versions!;
+        const { runA, printed } = mixRuns(said, [old, current, ...below, ...above]);
         const tell = (repaired: string | null, says: string) => ({
           output: { probe: repaired, says },
           summary: { secondTry: true, changed: repaired !== null, runA, says },
@@ -286,7 +321,11 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
           { probe: null },
         ),
       ),
-      step('rejudge', 'judge', ({ versions, repair: { probe } }) => judge(versions, probe!)),
+      // The version that showed the bug comes first now, which is all that a good repair needs.
+      step('rejudge', 'judge', (done) => {
+        const versions = { ...done.versions.versions!, old: lastJudged(done).versions.old };
+        return judge({ ...done.versions, versions }, done.repair.probe!);
+      }),
       step('publish_again', 'gatekeeper', (done) => publishNote(done, done.repair.probe!)),
       step('check_again', 'gatekeeper', ({ publish_again: published }) => checkGate(published)),
       step('merge', 'gatekeeper', ({ publish: first, publish_again: second }) =>
@@ -374,8 +413,8 @@ async function proposalFor(
   done: Outputs,
   { probe, patchFile }: { probe: string; patchFile: string },
 ): Promise<Proposal> {
-  const { issue: { source }, versions: { reading, versions, currentFrom }, remover } = done;
-  const { said } = lastJudged(done);
+  const { issue: { source }, versions: { reading, currentFrom }, remover } = done;
+  const { said, versions } = lastJudged(done);
   const files: Record<string, string> = { [`probes/${note.id}/probe.mjs`]: probe };
   if (remover.patch !== null) files[`probes/${note.id}/removal.patch`] = await readFile(patchFile, 'utf8');
   const code = (text: string) => `\`${text.replaceAll('`', "'")}\``;
@@ -385,8 +424,8 @@ async function proposalFor(
     [
       `- File: ${code(note.path)}, read at commit ${code(source.commit)}`,
       `- Linked bug: ${code(note.url)}`,
-      `- Old version, ${code(`${name} ${versions!.old}`)}: the bug is there, three times out of three`,
-      `- Current version, ${code(`${name} ${versions!.current}`)}: the bug is gone, three times out of three. Read from ${code(currentFrom[name]!)}`,
+      `- Old version, ${code(`${name} ${versions.old}`)}: the bug is there, three times out of three`,
+      `- Current version, ${code(`${name} ${versions.current}`)}: the bug is gone, three times out of three. Read from ${code(currentFrom[name]!)}`,
       ...(done.second_try === undefined ? [] : ['- This is the second try: the first probe could not tell, and was repaired once']),
       "- **The project's own tests were not run.** The probe is about the package, not about the patch.",
     ].join('\n'),
@@ -423,7 +462,8 @@ async function lookUpVersions(
     currentFrom[name] = current.from;
   }
   const { [packageName]: current, ...extraPackages } = exact;
-  const versions = pickVersions(await readPublishDates(packageName, signal), issue.fixedAt!, current!);
+  const dates = { openedAt: issue.openedAt, fixedAt: issue.fixedAt! };
+  const versions = planVersions(await readPublishDates(packageName, signal), dates, current!);
   return { facts, reading, decision: null, versions, extraPackages, currentFrom };
 }
 
@@ -448,9 +488,11 @@ export async function savedResult(store: WorkflowRunStore, noteId: string): Prom
 }
 
 function collectResult(done: Partial<Outputs>): NoteResult {
-  const decision = done.versions?.decision ?? lastJudged(done).decision;
+  const judged = done.versions?.decision ? undefined : lastJudged(done);
+  const decision = done.versions?.decision ?? judged!.decision;
   const { patch = null, remarks = null } = done.remover ?? {};
-  return { ...decision, patch, remarks, gate: gateOutcome(done), secondTry: secondTryOf(done) };
+  const tried = judged === undefined ? {} : { tested: judged.tested, updateTo: judged.updateTo };
+  return { ...decision, patch, remarks, gate: gateOutcome(done), secondTry: secondTryOf(done), ...tried };
 }
 
 function secondTryOf({ judge, second_try: repair, judge_again: again }: Partial<Outputs>): SecondTry | null {

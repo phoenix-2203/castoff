@@ -77,7 +77,7 @@ describe('the second try', () => {
   test('mixRuns uses both orders, says which it took, and hides the version numbers', () => {
     const orders = new Set<string>();
     for (let i = 0; i < 100; i++) {
-      const { runA, printed } = mixRuns({ old: 'first react@18.3.1', current: 'second react@19.0.0' }, { old: '18.3.1', current: '19.0.0' });
+      const { runA, printed } = mixRuns({ old: 'first react@18.3.10', current: 'second react@19.0.0' }, ['18.3.1', '19.0.0', '18.3.10']);
       const inOrder = ['first react@[version]', 'second react@[version]'];
       assert.deepEqual(printed, runA === 'old' ? inOrder : inOrder.reverse());
       orders.add(runA);

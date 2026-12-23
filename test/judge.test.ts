@@ -4,9 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { runBothVersions, runProbe } from '../src/judge.ts';
-import type { BothRuns, ProbeOptions } from '../src/judge.ts';
+import { runProbe } from '../src/judge.ts';
+import type { ProbeOptions } from '../src/judge.ts';
 import { decideVerdict } from '../src/verdict.ts';
+import type { Tested } from '../src/verdict.ts';
+import { testVersions } from '../src/version-tests.ts';
+import type { Attempt } from '../src/version-tests.ts';
 import { WaitError } from '../src/waiting.ts';
 import { installFakes } from './fakes.ts';
 import { startRegistry } from './registry.ts';
@@ -37,6 +40,10 @@ after(async () => {
   rmSync(temp, { recursive: true, force: true });
 });
 
+/** The old and the current version, and no more after those. */
+const firstTwo = { old: '1.0.0', current: '2.0.0', below: [], above: [] };
+const shown = (attempts: readonly Attempt[]) => attempts.map(({ version, install, exitCodes, said }) => [version, install, exitCodes, said]);
+
 const exitCodes = async (version: string, probe: string, extra: ProbeOptions = {}) =>
   (await runProbe({ packageName: 'buggy', version, probe }, { ...options, ...extra })).map((run) => run.exitCode);
 
@@ -54,7 +61,8 @@ test('runs three times per version, and the exit codes give a verdict', async ()
     merged: false,
     cannotTest: null,
   } as const;
-  assert.equal(decideVerdict(facts, { old, current }).verdict, 'healed');
+  const tested = (version: string, codes: Tested['exitCodes']): Tested => ({ version, install: 'normal', exitCodes: codes, problem: null });
+  assert.equal(decideVerdict(facts, [tested('1.0.0', old), tested('2.0.0', current)], '2.0.0').verdict, 'healed');
 });
 
 describe('extra packages', () => {
@@ -64,11 +72,11 @@ describe('extra packages', () => {
       console.log('helper', helper.version);
       process.exit(buggy.broken ? 1 : 0);`;
     const request = { packageName: 'buggy', extraPackages: { helper: '3.1.0' }, probe };
-    const { old, current } = await runBothVersions(request, { old: '1.0.0', current: '2.0.0' }, options);
-    assert.deepEqual(old.map((run) => [run.exitCode, run.output]), Array(3).fill([1, 'helper 3.1.0\n']));
-    assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, 'helper 3.1.0\n']));
+    assert.deepEqual(shown(await testVersions(request, firstTwo, options)), [
+      ['1.0.0', 'normal', [1, 1, 1], 'helper 3.1.0'],
+      ['2.0.0', 'normal', [0, 0, 0], 'helper 3.1.0'],
+    ]);
   });
-
 
   test('follow the same name and version checks', async () => {
     const withExtras = (extraPackages: Record<string, string>) =>
@@ -80,8 +88,6 @@ describe('extra packages', () => {
 });
 
 describe('the way of installing', () => {
-  const versions = { old: '1.0.0', current: '2.0.0' };
-
   describe('with a real npm', () => {
     // npm adds the peer `helper` by itself in a normal install only, which shows how each version was installed.
     const probe = `import { existsSync } from 'node:fs';
@@ -89,17 +95,17 @@ describe('the way of installing', () => {
       console.log('helper', existsSync('node_modules/helper'));
       process.exit(buggy.broken ? 1 : 0);`;
     const cases = [
-      ['3.0.0', 'no conflict', 'normal', 'helper true\n'],
-      ['1.0.0', 'a conflict with the current version only', 'legacy-peer-deps', 'helper false\n'],
-      ['2.0.0', 'a conflict with the old version only', 'legacy-peer-deps', 'helper false\n'],
+      ['3.0.0', 'no conflict', 'normal', 'helper true'],
+      ['1.0.0', 'a conflict with the current version only', 'legacy-peer-deps', 'helper false'],
+      ['2.0.0', 'a conflict with the old version only', 'legacy-peer-deps', 'helper false'],
     ] as const;
     for (const [plugin, name, way, output] of cases) {
       test(`${name}: both versions use ${way}`, async () => {
         const request = { packageName: 'buggy', extraPackages: { plugin }, probe };
-        const { old, current, install } = await runBothVersions(request, versions, options);
-        assert.equal(install, way);
-        assert.deepEqual(old.map((run) => [run.exitCode, run.output]), Array(3).fill([1, output]));
-        assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, output]));
+        assert.deepEqual(shown(await testVersions(request, firstTwo, options)), [
+          ['1.0.0', way, [1, 1, 1], output],
+          ['2.0.0', way, [0, 0, 0], output],
+        ]);
       });
     }
   });
@@ -125,7 +131,7 @@ describe('the way of installing', () => {
         process.env['PATH'] = realPath;
       });
       process.env['PATH'] = installFakes(join(dir, 'bin'), { npm });
-      const outcome = await runBothVersions({ packageName: 'buggy', probe: 'process.exit(0)' }, versions, { parentDir }).catch(
+      const outcome = await testVersions({ packageName: 'buggy', probe: 'process.exit(0)' }, firstTwo, { parentDir }).catch(
         (error: Error) => error,
       );
       return { outcome, calls: readFileSync(calls, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)) };
@@ -133,7 +139,7 @@ describe('the way of installing', () => {
 
     test('the edgesOut crash is tried again with the flag, in clean folders', async (t) => {
       const { outcome, calls } = await runWithFake(t, { normal: EDGES_OUT });
-      assert.equal((outcome as BothRuns).install, 'legacy-peer-deps');
+      assert.deepEqual((outcome as Attempt[]).map(({ install }) => install), ['legacy-peer-deps', 'legacy-peer-deps']);
       assert.deepEqual(calls, [
         { buggy: '1.0.0', legacy: false, clean: true },
         { buggy: '1.0.0', legacy: true, clean: true },
@@ -141,17 +147,17 @@ describe('the way of installing', () => {
       ]);
     });
 
-    test('it is tried again only once, and the error names the flag', async (t) => {
+    test('each version is tried again only once, and the error names the flag', async (t) => {
       const { outcome, calls } = await runWithFake(t, { normal: 'npm error code ERESOLVE', legacy: EDGES_OUT });
-      assert.match((outcome as Error).message, /^npm install --legacy-peer-deps buggy@1\.0\.0 exited 1: .*edgesOut/);
-      assert.equal(calls.length, 2);
+      assert.match((outcome as Error).message, /^npm install --legacy-peer-deps buggy@2\.0\.0 exited 1: .*edgesOut/);
+      assert.deepEqual(calls.map(({ buggy, legacy }) => [buggy, legacy]), [['1.0.0', false], ['1.0.0', true], ['2.0.0', true]]);
     });
 
     test('any other failure is not tried again, also after a mere warning about ERESOLVE', async (t) => {
       const normal = 'npm warn ERESOLVE overriding peer dependency\nnpm error code ETARGET';
       const { outcome, calls } = await runWithFake(t, { normal });
-      assert.match((outcome as Error).message, /^npm install buggy@1\.0\.0 exited 1: [\s\S]*ETARGET/);
-      assert.equal(calls.length, 1);
+      assert.match((outcome as Error).message, /^npm install buggy@2\.0\.0 exited 1: [\s\S]*ETARGET/);
+      assert.deepEqual(calls.map(({ buggy, legacy }) => [buggy, legacy]), [['1.0.0', false], ['2.0.0', false]]);
     });
 
     test('a missing package with a limit in its name is an error, and asks for no wait', async (t) => {

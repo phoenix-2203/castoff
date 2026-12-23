@@ -60,7 +60,7 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
   const result = await runIn();
   assert.deepEqual(result, {
     verdict: 'healed',
-    reason: 'old exited 1, 1, 1, current exited 0, 0, 0',
+    reason: '1.0.0 exited 1, 1, 1; 2.0.0 (current) exited 0, 0, 0',
     patch: 'run/probes/n/removal.patch',
     remarks: 'Removed it.',
     gate: {
@@ -72,6 +72,11 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
       isLate: false,
     },
     secondTry: null,
+    tested: [
+      { version: '1.0.0', install: 'normal', exitCodes: [1, 1, 1], problem: null },
+      { version: '2.0.0', install: 'normal', exitCodes: [0, 0, 0], problem: null },
+    ],
+    updateTo: null,
   });
   assert.deepEqual(stepsDone(), [...TO_REMOVER, 'branch', 'pull', 'merge']);
   const probe = readFileSync(join(temp, 'run/probes/n/probe.mjs'), 'utf8');
@@ -105,6 +110,77 @@ test('only healed goes on to the Remover', async () => {
   assert.equal(stepsDone().at(-1), 'install-2.0.0');
   assert.ok(!existsSync(join(temp, 'run/probes/n/removal.patch')));
   assert.equal(result.gate, null);
+});
+
+describe('more versions, when the first two do not give healed', () => {
+  /** The issue is open from 10 January to 1 February. */
+  const day = (date: string) => `2026-${date}T00:00:00Z`;
+  const triedIn = (id: string) => stepsDone().filter((name) => name.startsWith(id));
+
+  test('the version of the closing day has the fix already, and an earlier one has the bug', async () => {
+    const published = { '1.0.0': day('01-01'), '1.1.0': day('01-15'), '2.0.0': day('03-01') };
+    const result = await runIn({ published });
+    assert.equal(result.verdict, 'healed');
+    assert.deepEqual(triedIn('install'), ['install-1.1.0', 'install-2.0.0', 'install-1.0.0']);
+    assert.equal(result.reason, '1.0.0 exited 1, 1, 1; 1.1.0 exited 0, 0, 0; 2.0.0 (current) exited 0, 0, 0');
+    // The pull request names the version that showed the bug, and what the probe printed there.
+    const { body } = readOwnRepo(join(temp, 'world')).pulls[0]!;
+    assert.match(body, /Old version, `buggy 1\.0\.0`: the bug is there/);
+    assert.match(body, /old version:\n\n````text\nbroken true\n/);
+    assert.deepEqual(events().filter(({ event }) => event === 'version_tested').map(({ result: { version } }) => version), ['1.1.0', '2.0.0', '1.0.0']);
+  });
+
+  test('the old version is of a newer major than the current one', async () => {
+    const published = { '1.0.0': day('01-01'), '1.1.0': day('01-05'), '2.0.0': day('01-06') };
+    const result = await runIn({ published, wanted: '1.1.0' });
+    assert.equal(result.verdict, 'healed');
+    assert.deepEqual(triedIn('install'), ['install-2.0.0', 'install-1.1.0', 'install-1.0.0']);
+  });
+
+  test('a newer version with the bug never counts', async () => {
+    const published = { '1.1.0': day('01-05'), '2.0.0': day('01-06') };
+    const result = await runIn({ published, wanted: '1.1.0', broken: ['2.0.0'] });
+    assert.equal(result.verdict, 'not_reproduced');
+    assert.match(result.reason, /^there is no older version to compare with/);
+  });
+
+  test('the current version has the bug and a newer one does not: update first, without a patch or a pull request', async () => {
+    const published = { '1.0.0': day('01-01'), '2.0.0': day('03-01'), '2.5.0': day('03-05'), '3.0.0': day('04-01'), '4.0.0': day('05-01') };
+    const result = await runIn({ published, broken: ['1.0.0', '2.0.0', '2.5.0'] });
+    assert.deepEqual([result.verdict, result.updateTo, result.patch, result.gate], ['update_first', '3.0.0', null, null]);
+    assert.deepEqual(triedIn('install'), ['install-1.0.0', 'install-2.0.0', 'install-2.5.0', 'install-3.0.0']);
+    assert.ok(!stepsDone().includes('remover'));
+    assert.deepEqual(await savedResult(context.store, 'n'), result);
+  });
+
+  test('no newer version is without the bug', async () => {
+    const published = { '1.0.0': day('01-01'), '2.0.0': day('03-01'), '3.0.0': day('04-01') };
+    const result = await runIn({ published, broken: ['1.0.0', '2.0.0', '3.0.0'] });
+    assert.equal(result.verdict, 'still_broken');
+    assert.deepEqual(result.tested!.map(({ version }) => version), ['1.0.0', '2.0.0', '3.0.0']);
+  });
+
+  test('an install that fails in the middle is logged, and the next version is tried', async () => {
+    const published = { '1.0.0': day('01-01'), '2.0.0': day('01-02'), '2.1.0': day('01-05'), '2.2.0': day('01-15'), '2.3.0': day('03-01') };
+    const result = await runIn({ published, wanted: '2.3.0', notInstallable: ['2.1.0'], broken: ['1.0.0'] });
+    assert.equal(result.verdict, 'healed');
+    assert.deepEqual(triedIn('install'), ['install-2.2.0', 'install-2.3.0', 'install-2.0.0', 'install-1.0.0']);
+    const failed = events().filter(({ event }) => event === 'install_failed');
+    assert.deepEqual(failed.map(({ noteId, role, result: { version } }) => [noteId, role, version]), [['n', 'judge', '2.1.0']]);
+    assert.match(result.tested!.find(({ version }) => version === '2.1.0')!.problem!, /ETARGET/);
+  });
+
+  test('a repair waits until every version was tried, and Tirion sees no version number', async () => {
+    const published = { '1.0.0': day('01-01'), '1.1.0': day('01-15'), '2.0.0': day('03-01') };
+    const probe = `import buggy from 'buggy';\nconsole.log('1.0.0 1.1.0 2.0.0', buggy.broken);\nprocess.exit(2);`;
+    const result = await runIn({ published, probe, secondProbe: GOOD_PROBE });
+    assert.equal(result.verdict, 'healed');
+    const all = ['install-1.1.0', 'install-2.0.0', 'install-1.0.0'];
+    assert.deepEqual(stepsDone().slice(4, 11), [...all, 'second-try', ...all]);
+    const prompt = readFileSync(join(temp, 'world', 'second-try-prompt.txt'), 'utf8');
+    const printed = [...prompt.matchAll(/\[BEGIN RUN [AB] PRINTED .*\]\n(.*)\n\[END/g)].map(([, text]) => text);
+    assert.deepEqual(printed, ['[version] [version] [version] false', '[version] [version] [version] false']);
+  });
 });
 
 describe('the second try of a probe that could not tell', () => {
@@ -233,7 +309,7 @@ describe('when SonarQube does not pass the pull request', () => {
   test('a missing or old result leaves it open, without a repair', async () => {
     for (const says of ['NONE', 'OLD'] as const) {
       rmSync(join(temp, 'world'), { recursive: true, force: true });
-      context.store = openStore(temp, says, 'n');
+      Object.assign(context, { run: says, store: openStore(temp, says, 'n') });
       const outcome = await gated({ sonar: [says] });
       assert.equal(outcome.merged, false);
       assert.equal(outcome.says, 'there was no complete result for commit c1 in time');

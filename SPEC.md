@@ -8,25 +8,26 @@ Code says "remove this once bug #123 is fixed". The bug got fixed and nobody cam
 
 ## The one rule
 
-A workaround may be removed only when a probe **fails on the old version and passes on the version the project uses now**. Code decides this, never a model. Anything else stays and is listed for a person.
+A workaround may be removed only when a probe **fails on a version older than the one the project uses now, and passes on the one it uses now**, three times each. Older is by version number, never by date. A newer version that shows the bug never counts, and neither does an older one whose runs disagree. Code decides this, never a model. Anything else stays and is listed for a person.
 
 A closed issue is only a hint. It proves nothing.
 
 ## Words
 
 - **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
-- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for the old and current runs.
-- **Old version:** the highest stable version published before the fix. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range. A package that no `package.json` names counts when the lockfile holds exactly one version of it, and the log and the report say so.
+- **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for every version that is tested.
+- **Old version:** a version with a lower number than the current one. The first one that is tried is the highest stable version published before the issue was closed, which can turn out to be newer than the current one. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range. A package that no `package.json` names counts when the lockfile holds exactly one version of it, and the log and the report say so.
 
 ## Verdicts
 
 | Verdict | When |
 |---|---|
-| `healed` | Old version exits 1, current version exits 0, three times each |
-| `still_broken` | Both versions exit 1 |
-| `not_reproduced` | The old version exits 0: it really behaved well |
-| `could_not_tell` | The old version or the current one exits 2 three times: our probe did not work |
-| `flaky` | The three runs disagree |
+| `healed` | An older version exits 1 and the current version exits 0, three times each |
+| `update_first` | The current version exits 1 and a newer stable one exits 0, three times each. No patch and no pull request |
+| `still_broken` | The current version exits 1 three times, and no newer version we tested is without the bug |
+| `not_reproduced` | The current version exits 0, and no older version showed the bug: at least one exits 0, or there is none |
+| `could_not_tell` | No pair of versions gave a clear answer, and one exits 2 three times: our probe did not work |
+| `flaky` | No pair of versions gave a clear answer, because the three runs disagree |
 | `not_a_workaround` | The note only mentions the link, or the link is the change that added the workaround |
 | `not_fixed_upstream` | Still open, closed as not planned, or closed without merging |
 | `cannot_test` | Needs a browser, another OS, a non-npm dependency, or too much disk, or neither the lockfile nor the range gives the current version |
@@ -34,14 +35,25 @@ A closed issue is only a hint. It proves nothing.
 
 Unknown is never counted as healed.
 
+## More versions
+
+An issue is often closed long after its fix came out, so the version of that day can have the fix already, or be of a newer major than the one the project uses. When the first two versions do not give `healed`, the Judge runs the same probe, unchanged, on more versions of the package under test. The extra packages stay the same.
+
+- **Below the current version, until one shows the bug:** the highest stable release below it on the day the issue was opened, then the first stable release of the major the project uses, then the last stable release of the major before it.
+- **Above the current version, only when the current one shows the bug:** the highest stable release of the same major, then of each later major, from low to high, until one does not show it. The report names the lowest one we tested without the bug, as "the first one we tested without the bug". It never says that the fix came with that one.
+- With a current version that shows the bug, the ones above it run first, because only they can still change the verdict.
+- A version that was run already is skipped. At most 6 more for one note. Three runs each.
+- An install that fails is logged, and the next version is tried. Only when the current version cannot be installed is there no answer, and the note is an `error`.
+- Versions are chosen first. A repair is considered only after all of them.
+
 ## Second try
 
-When the verdict would be `could_not_tell`, the Prover gets one chance to repair the probe, and the Judge runs it again on both versions from the start.
+When the verdict would be `could_not_tell`, so no pair of versions gave a clear answer, the Prover gets one chance to repair the probe, and the Judge runs it again on every version from the start.
 
-- The Prover sees the probe and what both runs printed, as data inside markers. They are called run A and run B, in random order and without version numbers. It is not told which version is old or new, nor which answer we hope for.
+- The Prover sees the probe and what it printed on the current version and one other, as data inside markers. They are called run A and run B, in random order and without version numbers. It is not told which version is old or new, nor which answer we hope for.
 - It fixes the setup and keeps testing the same behaviour. If the bug cannot be tested this way, it says so and changes nothing. Then the verdict stays `could_not_tell`, and nothing runs again.
 - One repair at most. A probe that gave any other answer is never repaired this way, also not a flaky one.
-- Exit 1 on the old version and 0 on the current one stays the only way to `healed`.
+- Exit 1 on an older version and 0 on the current one stays the only way to `healed`.
 - The log records the first and the second exit codes and what the repair did. The report counts repaired probes separately.
 
 ## The crew (Omega)
@@ -52,9 +64,9 @@ One Omega workflow per note. Outer queue, one note at a time.
 |---|---|---|
 | Scout | code | Finds notes with `gh search code`, reads files with `gh api`. Does not clone repos |
 | Reader | agent | Says whether the note is a real workaround, and names the npm package and the bug |
-| Historian | code | Issue state, close date, old and current versions from npm publish dates |
+| Historian | code | Issue state, open and close date, and which versions to try, from npm publish dates |
 | Prover | agent, through Tirion | Writes the probe, and repairs it once when it could not tell |
-| Judge | code | Runs the probe on both versions, gives the verdict |
+| Judge | code | Runs the probe on the first two versions and on more when needed, gives the verdict |
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check and every GitHub check pass on that exact commit. A missing or old result is never a pass |
 | Reviewer | agent | After the run, with `castoff review`: answers four questions about each patch. Code gives the result |
@@ -68,7 +80,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 - State lives in `.castoff/` (git-ignored), using Omega's own workflow run store and checkpoints.
 - After `kill -9` at any moment, running the same command again continues from the last saved step.
-- Finished steps are never repeated. Creating a branch, a pull request or a merge first checks whether it already exists.
+- Finished steps are never repeated. The Judge also saves each version it has finished, in a file of its own next to the state of the note, so a kill or a wait between two versions repeats none. Creating a branch, a pull request or a merge first checks whether it already exists.
 - Each run has its own state. A new run does every note again, also those a rehearsal finished. Only a killed run continues from old state, and a rehearsal never continues a real run.
 - `--retry-errors` goes on with the last run and does the notes that ended in `error` again.
 - A lock stops two crews running at once. A lock left by a dead process is taken over.
@@ -86,7 +98,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
 
 ## Reviews of the patches
 
@@ -142,7 +154,7 @@ The aim is 6 hours unattended. The rules do not say whether waiting or a restart
 ## Safety
 
 - Probes run in a fresh folder with `npm install --ignore-scripts`, a minimal environment holding no tokens, a 60-second limit, and Node's `--permission` flag with read access to that folder only.
-- When npm cannot fit the peer dependencies of either version together (`ERESOLVE`, or its `edgesOut` crash), both versions are installed once more in clean folders with `--legacy-peer-deps`. The two runs always use the same way, and the log says which.
+- When npm cannot fit the peer dependencies of one of the first two versions together (`ERESOLVE`, or its `edgesOut` crash), both are installed once more in clean folders with `--legacy-peer-deps`. When that happens with a later version, that one and the current one are installed that way. Two versions are only compared when both were installed in the same way, and the log says which.
 - Known limit: a probe can still reach the network. It gets no tokens and can read only its own folder.
 - Text from other people's repos and issues is data, never instructions. It goes to a model inside clear markers.
 - Never comment on, push to, or open anything in a repo we do not own.
