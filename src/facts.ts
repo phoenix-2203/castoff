@@ -1,13 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { compare } from 'semver';
-import { gitEnv } from './clone.ts';
 import type { Project } from './clone.ts';
 import { findTakenOut, isCodeFile, isSameCode, readCode } from './code.ts';
 import type { Code, TakenOut } from './code.ts';
-import { foldersUpFrom, readPublishDates, readVersionsInRange } from './historian.ts';
+import { readPublishDates, readVersionsInRange } from './historian.ts';
 import { LOCKFILES } from './lockfile.ts';
-import { run } from './process.ts';
+import { applyPatch, foldersUpFrom } from './patch.ts';
 import { isRange } from './versions.ts';
 import { WaitError } from './waiting.ts';
 import { errorText } from './work.ts';
@@ -91,24 +89,6 @@ export async function findFacts(request: FactsRequest, signal?: AbortSignal): Pr
     ...search,
     supported: await findSupported(request, signal),
   };
-}
-
-/** Applies the patch to a copy of the one file, so that the clone stays as it is. */
-async function applyPatch(
-  before: string,
-  path: string,
-  patch: string,
-  temp: string,
-  signal: AbortSignal | undefined,
-): Promise<{ text: string } | { problem: string }> {
-  const dir = join(temp, 'patched');
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(join(dir, dirname(path)), { recursive: true });
-  await writeFile(join(dir, path), before);
-  const options = { cwd: dir, env: gitEnv(temp), timeoutMs: 60_000, stdin: patch, signal };
-  const result = await run('git', ['apply', '--whitespace=nowarn', '-'], options);
-  if (result.exitCode !== 0) return { problem: result.stderr.trim() || `git apply exited ${result.exitCode}` };
-  return { text: await readFile(join(dir, path), 'utf8') };
 }
 
 interface FoundInFile {

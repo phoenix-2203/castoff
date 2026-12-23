@@ -1,6 +1,5 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, realpathSync, truncateSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Facts } from './facts.ts';
+import { LineFile } from './line-file.ts';
 import { QUESTION_NAMES, QUESTIONS } from './reviewer.ts';
 import type { Answers, Question } from './reviewer.ts';
 
@@ -61,38 +60,24 @@ function readAgain(review: Review): ReadReview {
 
 /** The reviews of one run, in a file of its own beside the night log. */
 export class ReviewLog {
-  readonly #file: string;
+  readonly #lines: LineFile<Review>;
 
   /** `runDir` is the real path of the run's folder. */
   constructor(runDir: string) {
-    this.#file = join(runDir, 'review.jsonl');
-    if (existsSync(this.#file) && realpathSync(this.#file) !== this.#file) throw new Error(`${this.#file} must not be a link`);
+    this.#lines = new LineFile(runDir, 'review.jsonl');
   }
 
-  /** Null when nothing was ever reviewed. A line that a kill cut in half does not count. */
+  /** Null when nothing was ever reviewed. */
   read(): Map<string, ReadReview> | null {
-    if (!existsSync(this.#file)) return null;
-    const whole = readFileSync(this.#file, 'utf8').split('\n').slice(0, -1);
-    const reviews = whole.map((line) => readAgain(JSON.parse(line) as Review));
-    return new Map(reviews.map((review) => [review.noteId, review]));
+    const reviews = this.#lines.read()?.map((review) => readAgain(review));
+    return reviews === undefined ? null : new Map(reviews.map((review) => [review.noteId, review]));
   }
 
-  /** Takes away the half line that a kill can leave, so that every line is a whole review. */
   repair(): void {
-    if (!existsSync(this.#file)) return;
-    const bytes = readFileSync(this.#file);
-    const end = bytes.lastIndexOf('\n') + 1;
-    if (end < bytes.length) truncateSync(this.#file, end);
+    this.#lines.repair();
   }
 
-  /** Writes one line, and returns only when it is on the disk. */
   add(review: Review): void {
-    const file = openSync(this.#file, 'a');
-    try {
-      writeSync(file, `${JSON.stringify(review)}\n`);
-      fsyncSync(file);
-    } finally {
-      closeSync(file);
-    }
+    this.#lines.add(review);
   }
 }

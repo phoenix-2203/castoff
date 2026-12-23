@@ -18,8 +18,7 @@ import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
 import { askTirion } from './tirion.ts';
 import { NoteClocks } from './waiting.ts';
-import { errorText, work } from './work.ts';
-import type { WorkOptions } from './work.ts';
+import { errorText, oneLine, sayWaits, work } from './work.ts';
 
 export interface ReviewOptions {
   /** The project folder. */
@@ -129,19 +128,6 @@ async function askReviewer(
   return typeof content === 'string' ? content : JSON.stringify(content);
 }
 
-/** The night log stays as it is, so waits are only told on the screen. */
-function sayWaits(say: (line: string) => void): WorkOptions['log'] {
-  return {
-    write: ({ event, noteId, result }) => {
-      if (event === 'held_up') say(`${noteId}: ${oneLine(String(result)).slice(0, 300)}`);
-    },
-    wait: async (reason, until, about) => {
-      say(`${about?.noteId}: waiting (${reason})`);
-      return until();
-    },
-  };
-}
-
 function describeReviews(reviews: readonly ReadReview[]): string[] {
   return [
     ...REVIEW_RESULTS.map((result) => `${result}: ${reviews.filter((review) => review.result === result).length}`),
@@ -150,8 +136,4 @@ function describeReviews(reviews: readonly ReadReview[]): string[] {
       return `${noteId}: ${result}${said.length === 0 ? '' : ` (${oneLine(said.join('; '))})`}`;
     }),
   ];
-}
-
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
 }

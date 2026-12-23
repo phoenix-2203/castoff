@@ -62,30 +62,29 @@ export function saveNight(root: string, night: Night): void {
   renameSync(`${file}.tmp`, file);
 }
 
+/** What a lock stands for. The crew, a recheck and a review share one, because all of them clear the same work folder. */
+const LOCKS = { crew: 'lock', try: 'try.lock' };
+
 /** Omega's claim takes over the lock of a process that is gone, and refuses any other. */
-export function takeLock(root: string): ProcessClaim {
+export function takeLock(root: string, holder: keyof typeof LOCKS = 'crew'): ProcessClaim {
   try {
-    return acquireProcessClaim(lockFile(root));
+    return acquireProcessClaim(join(stateDir(root), LOCKS[holder]));
   } catch (error) {
     if (!(error instanceof ProcessClaimBusyError)) throw error;
-    if (error.reason === 'live-owner') throw new Error(`another crew is running (process ${error.owner?.pid})`);
-    throw new Error(`the lock ${error.filePath} cannot be taken over (${error.reason}). Delete it if no crew is running`);
+    if (error.reason === 'live-owner') throw new Error(`another ${holder} is running (process ${error.owner?.pid})`);
+    throw new Error(`the lock ${error.filePath} cannot be taken over (${error.reason}). Delete it if no ${holder} is running`);
   }
 }
 
 export function describeCrew(root: string, night: Night): string {
   if (night.stopped) return 'stopped';
   try {
-    const { pid } = JSON.parse(readFileSync(lockFile(root), 'utf8')) as { pid: number };
+    const { pid } = JSON.parse(readFileSync(join(stateDir(root), LOCKS.crew), 'utf8')) as { pid: number };
     process.kill(pid, 0);
     return `running (process ${pid})`;
   } catch {
     return 'was stopped half way, run the same command again to continue';
   }
-}
-
-function lockFile(root: string): string {
-  return join(stateDir(root), 'lock');
 }
 
 /** An empty temp folder that is the same for each run, so what a killed crew left behind is found and cleared. */

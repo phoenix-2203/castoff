@@ -7,6 +7,7 @@ import { assertPackageName, npmEnv } from './judge.ts';
 import { listLockedVersions, LOCKFILES, readLockedVersion } from './lockfile.ts';
 import { parseLink } from './notes.ts';
 import type { Note } from './notes.ts';
+import { foldersUpFrom } from './patch.ts';
 import { run } from './process.ts';
 import type { RunResult } from './process.ts';
 import type { IssueFacts } from './verdict.ts';
@@ -159,11 +160,6 @@ async function readLockfiles(repo: string, commit: string, manifestDir: string, 
     if (lockfiles.length > 0) return lockfiles;
   }
   return [];
-}
-
-/** The folder, then each one above it, up to the root of the project. */
-export function foldersUpFrom(dir: string): string[] {
-  return dir === '.' ? ['.'] : [dir, ...foldersUpFrom(dirname(dir))];
 }
 
 export function contentsPath(repo: string, path: string, commit: string): string {

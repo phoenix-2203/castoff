@@ -44,3 +44,20 @@ export async function work<T>(
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** The night log stays as it is, so waits are only told on the screen. */
+export function sayWaits(say: (line: string) => void): WorkOptions['log'] {
+  return {
+    write: ({ event, noteId, result }) => {
+      if (event === 'held_up') say(`${noteId}: ${oneLine(String(result)).slice(0, 300)}`);
+    },
+    wait: async (reason, until, about) => {
+      say(`${about?.noteId}: waiting (${reason})`);
+      return until();
+    },
+  };
+}
+
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
