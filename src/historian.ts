@@ -10,7 +10,7 @@ import { run } from './process.ts';
 import type { RunResult } from './process.ts';
 import type { IssueFacts } from './verdict.ts';
 import { highestStable, isExactStable, isRange } from './versions.ts';
-import { commandError } from './waiting.ts';
+import { npmError } from './waiting.ts';
 
 export type LinkedIssue = Pick<IssueFacts, 'kind' | 'state' | 'stateReason' | 'merged'> & {
   title: string;
@@ -170,7 +170,7 @@ export function contentsPath(repo: string, path: string, commit: string): string
 export async function readPublishDates(packageName: string, signal?: AbortSignal): Promise<Record<string, string>> {
   assertPackageName(packageName);
   const result = await npmView([packageName, 'time', 'versions'], signal);
-  if (result.exitCode !== 0) throw commandError(`npm view ${packageName}`, result.output);
+  if (result.exitCode !== 0) throw npmError(`npm view ${packageName}`, result.output);
   // With a single version, npm prints a string instead of a list.
   const { time, versions } = JSON.parse(result.stdout) as { time: Record<string, string>; versions: string | string[] };
   const installable = new Set([versions].flat());
@@ -185,7 +185,7 @@ async function readVersionsInRange(packageName: string, range: string, signal: A
   const result = await npmView([spec, 'version'], signal);
   if (result.exitCode === 0) return [JSON.parse(result.stdout) as string | string[]].flat();
   if (result.output.includes('No match found for version')) return [];
-  throw commandError(`npm view ${spec}`, result.output);
+  throw npmError(`npm view ${spec}`, result.output);
 }
 
 async function npmView(args: readonly string[], signal: AbortSignal | undefined): Promise<RunResult> {

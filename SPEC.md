@@ -103,6 +103,7 @@ The aim is 6 hours unattended. The rules do not say whether waiting or a restart
 
 - Usage or rate limit: log it, wait, try again. Never fail the note for this.
 - No network: same.
+- npm's own error code says whether an install hit a limit. A package that only has a limit in its name, such as `express-rate-limit`, does not count.
 - Any one note: at most 25 minutes, then `error`, then the next note.
 - Less than 4 GB free disk: stop taking new notes, log why.
 - Never ask a question. Anything that needs a person is refused and logged.

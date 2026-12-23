@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { run } from './process.ts';
 import { RUNS_PER_VERSION } from './verdict.ts';
 import type { VersionPick } from './versions.ts';
-import { commandError } from './waiting.ts';
+import { npmError } from './waiting.ts';
 
 export interface ProbeRequest {
   packageName: string;
@@ -165,6 +165,6 @@ async function install(dir: string, home: string, spec: string, options: ProbeOp
   if (result.exitCode !== 0) {
     const what = `${command} exited ${result.exitCode ?? 'without a code'}`;
     if (PEER_CONFLICT.test(result.output)) throw new PeerConflictError(`${what}: ${result.output.trim()}`);
-    throw commandError(what, result.output);
+    throw npmError(what, result.output);
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
-import { commandError, NoteClock, WaitError } from '../src/waiting.ts';
+import { commandError, NoteClock, npmError, WaitError } from '../src/waiting.ts';
 
 describe('commandError', () => {
   const reasonOf = (message: string) => {
@@ -40,6 +40,39 @@ describe('commandError', () => {
     for (const message of ['gh: Not Found (HTTP 404)', 'npm error code ETARGET', 'issue 429 is broken', '']) {
       assert.equal(reasonOf(message), null, message);
     }
+  });
+});
+
+describe('npmError', () => {
+  const reasonOf = (output: string) => {
+    const error = npmError('npm install', output);
+    return error instanceof WaitError ? error.reason : null;
+  };
+
+  test('a package with a limit in its name is no limit', () => {
+    for (const output of [
+      'npm error code ETARGET\nnpm error notarget No matching version found for express-rate-limit@9.9.9.',
+      'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@upstash%2fratelimit',
+      'npm warn deprecated rate-limit@1.0.0: too many requests to maintain it\nnpm error code ENOENT',
+      'npm error Cannot read properties of undefined while adding rate-limiter-flexible@5.0.0',
+    ]) {
+      assert.equal(reasonOf(output), null, output);
+    }
+  });
+
+  test('a real limit still is one, also when it hits such a package', () => {
+    for (const output of [
+      'npm error code E429\nnpm error 429 Too Many Requests - GET https://registry.npmjs.org/express-rate-limit',
+      'npm ERR! code E429',
+      'npm error 429 Too Many Requests - GET https://registry.npmjs.org/react',
+    ]) {
+      assert.equal(reasonOf(output), 'usage or rate limit', output);
+    }
+  });
+
+  test('the network and a service that is down are still waited for', () => {
+    assert.equal(reasonOf('npm error code ENOTFOUND\nnpm error network request to express-rate-limit failed'), 'no network');
+    assert.equal(reasonOf('npm error code E503'), 'the service is down');
   });
 });
 

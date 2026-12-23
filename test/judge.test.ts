@@ -154,6 +154,12 @@ describe('the way of installing', () => {
       assert.equal(calls.length, 1);
     });
 
+    test('a missing package with a limit in its name is an error, and asks for no wait', async (t) => {
+      const normal = 'npm error code ETARGET\nnpm error notarget No matching version found for express-rate-limit@9.9.9.';
+      const { outcome } = await runWithFake(t, { normal });
+      assert.ok(outcome instanceof Error && !(outcome instanceof WaitError));
+    });
+
     test('a lost network still asks for a wait', async (t) => {
       const { outcome, calls } = await runWithFake(t, { normal: 'npm error code ENOTFOUND' });
       assert.ok(outcome instanceof WaitError);
