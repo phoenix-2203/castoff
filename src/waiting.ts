@@ -1,9 +1,10 @@
 const LIMIT = /usage limit|rate[ _-]?limit|too many requests|\b(?:HTTP|status|error|code)[ :]*429\b|\bE429\b|quota exceeded/i;
 const NETWORK =
-  /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\b|network is unreachable|could not resolve host|no such host|error connecting to|check your internet connection/i;
+  /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\b|network is unreachable|could not resolve host|no such host|error connecting to|check your internet connection|failed to connect to|connection (?:timed out|reset by peer)/i;
 /** As in rate-limit, express-rate-limit or @upstash/ratelimit, all in one word. */
 const PACKAGE_WORD = /rate[-_]?limit/i;
-const SERVER = /\bHTTP 50[0234]\b|\bE50[0234]\b/;
+/** Git says "The requested URL returned error: 503". */
+const SERVER = /\bHTTP 50[0234]\b|\bE50[0234]\b|returned error: 50[0234]\b/;
 
 /** A failure that passes by itself. The step is tried again after a wait, and the note does not fail. */
 export class WaitError extends Error {

@@ -26,6 +26,8 @@ describe('commandError', () => {
       'npm error code ENOTFOUND',
       'error connecting to api.github.com\ncheck your internet connection or githubstatus.com',
       'connect ECONNREFUSED 127.0.0.1:443',
+      "fatal: unable to access 'https://github.com/a/b.git/': Failed to connect to github.com port 443 after 75003 ms",
+      'fatal: unable to access: Recv failure: Connection reset by peer',
     ]) {
       assert.equal(reasonOf(message), 'no network', message);
     }
@@ -34,6 +36,7 @@ describe('commandError', () => {
   test('waits for a service that is down', () => {
     assert.equal(reasonOf('gh: Bad Gateway (HTTP 502)'), 'the service is down');
     assert.equal(reasonOf('npm error code E503'), 'the service is down');
+    assert.equal(reasonOf('fatal: unable to access: The requested URL returned error: 503'), 'the service is down');
   });
 
   test('does not wait for anything else', () => {
