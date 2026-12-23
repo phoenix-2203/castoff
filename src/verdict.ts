@@ -67,7 +67,7 @@ function whyNotFixed(facts: IssueFacts): string | null {
 }
 
 function compareRuns({ old, current }: ProbeExitCodes): Decision {
-  const summary = `old exited ${describe(old)}, current exited ${describe(current)}`;
+  const summary = describeExitCodes({ old, current });
 
   for (const [name, codes] of [['old', old], ['current', current]] as const) {
     if (codes.length !== RUNS_PER_VERSION) {
@@ -96,6 +96,7 @@ function disagree(codes: readonly (number | null)[]): boolean {
   return codes.some((code) => code !== codes[0]);
 }
 
-function describe(codes: readonly (number | null)[]): string {
-  return codes.map((code) => code ?? 'none').join(', ');
+export function describeExitCodes({ old, current }: ProbeExitCodes): string {
+  const list = (codes: readonly (number | null)[]) => codes.map((code) => code ?? 'none').join(', ');
+  return `old exited ${list(old)}, current exited ${list(current)}`;
 }

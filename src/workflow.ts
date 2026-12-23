@@ -28,7 +28,7 @@ import type { LinkedIssue, Source } from './historian.ts';
 import { runBothVersions } from './judge.ts';
 import type { NightLog } from './night-log.ts';
 import type { Note } from './notes.ts';
-import { repairProbe, writeProbe } from './prover.ts';
+import { mixRuns, repairProbe, retryProbe, writeProbe } from './prover.ts';
 import { createReader, parseReading, readerPrompt, TirionModelProvider } from './reader.ts';
 import type { Reading } from './reader.ts';
 import { writeRemovalPatch } from './remover.ts';
@@ -36,7 +36,7 @@ import { readGate, waitForGate } from './sonar.ts';
 import type { GateResult } from './sonar.ts';
 import { askTirion } from './tirion.ts';
 import { decideFromFacts, decideVerdict } from './verdict.ts';
-import type { Decision, IssueFacts } from './verdict.ts';
+import type { Decision, IssueFacts, ProbeExitCodes } from './verdict.ts';
 import { pickVersions } from './versions.ts';
 import type { VersionPick } from './versions.ts';
 import { NoteClock, WaitError } from './waiting.ts';
@@ -74,6 +74,16 @@ export interface NoteResult extends Decision {
   remarks: string | null;
   /** What became of the pull request. Null when the note is not healed. */
   gate: GateOutcome | null;
+  /** The one repair of a probe that could not tell. Null when there was none, and absent in logs from before it existed. */
+  secondTry?: SecondTry | null;
+}
+
+export interface SecondTry {
+  first: ProbeExitCodes;
+  /** Null when the repair changed nothing, so that there was nothing to judge again. */
+  second: ProbeExitCodes | null;
+  /** What Tirion said about the repair, or why it did not work. */
+  says: string;
 }
 
 export interface GateOutcome {
@@ -109,6 +119,8 @@ interface Outputs {
   };
   prover: { probe: string };
   judge: Judged;
+  second_try: { probe: string | null; says: string };
+  judge_again: Judged;
   remover: { patch: string | null; remarks: string };
   publish: Published;
   check: GateResult;
@@ -122,6 +134,7 @@ type ToolStepName = keyof Outputs;
 
 interface Judged {
   decision: Decision;
+  exitCodes: ProbeExitCodes;
   /** What the first run on each version printed. */
   said: { old: string; current: string };
 }
@@ -172,12 +185,10 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   const judge = async ({ facts, reading, versions, extraPackages }: Outputs['versions'], probe: string) => {
     const request = { packageName: reading.packageName!, extraPackages, probe };
     const runs = await runBothVersions(request, versions!, { parentDir: workDir, signal });
-    const decision = decideVerdict(facts, {
-      old: runs.old.map((run) => run.exitCode),
-      current: runs.current.map((run) => run.exitCode),
-    });
+    const exitCodes = { old: runs.old.map((run) => run.exitCode), current: runs.current.map((run) => run.exitCode) };
+    const decision = decideVerdict(facts, exitCodes);
     const said = { old: runs.old[0]!.output.trim(), current: runs.current[0]!.output.trim() };
-    return { output: { decision, said }, summary: { ...decision, install: runs.install, said } };
+    return { output: { decision, exitCodes, said }, summary: { ...decision, exitCodes, install: runs.install, said } };
   };
 
   /** The verdict was proved before these steps, so a problem in one is reported and does not change it. */
@@ -232,6 +243,24 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
         return { output: { probe }, summary: relative(root, probeFile) };
       }),
       step('judge', 'judge', ({ versions, prover: { probe } }) => judge(versions, probe)),
+      step('second_try', 'prover', async ({ issue: { issue }, versions: { reading, versions }, prover: { probe }, judge: { said } }) => {
+        const subject = { ...reading, packageName: reading.packageName!, issue };
+        const { runA, printed } = mixRuns(said, versions!);
+        const tell = (repaired: string | null, says: string) => ({
+          output: { probe: repaired, says },
+          summary: { secondTry: true, changed: repaired !== null, runA, says },
+        });
+        try {
+          const job = { subject, probe, printed, file: probeFile };
+          const repair = await retryProbe(job, { workDir, timeoutMs: PROVER_MS, signal });
+          return tell(repair.probe, repair.answer);
+        } catch (error) {
+          if (error instanceof WaitError || signal.aborted) throw error;
+          // The first verdict stands: the probe could not tell.
+          return tell(null, `the repair did not work: ${errorText(error)}`);
+        }
+      }),
+      step('judge_again', 'judge', ({ versions, second_try: { probe } }) => judge(versions, probe!)),
       step('remover', 'remover', async ({ issue: { source }, versions: { reading } }) => {
         const job = { note, source: source.text, bug: reading.bug, patchFile };
         try {
@@ -245,12 +274,12 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
           return { output, summary: output };
         }
       }),
-      step('publish', 'gatekeeper', (done) => publishNote(done, done.prover.probe)),
+      step('publish', 'gatekeeper', (done) => publishNote(done, lastProbe(done))),
       step('check', 'gatekeeper', ({ publish: published }) => checkGate(published)),
-      step('repair', 'prover', ({ prover: { probe }, check: { problems } }) =>
+      step('repair', 'prover', (done) =>
         orProblem<Outputs['repair']>(
           async () => {
-            const job = { probe, problems, file: probeFile };
+            const job = { probe: lastProbe(done), problems: done.check.problems, file: probeFile };
             return { probe: await repairProbe(job, { workDir, timeoutMs: PROVER_MS, signal }), problem: null };
           },
           { probe: null },
@@ -274,7 +303,11 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       workflowEdge('versions', 'prover', { condition: { path: 'output.content.decision', truthy: false } }),
       workflowEdge('versions', 'result', { condition: { path: 'output.content.decision', truthy: true } }),
       workflowEdge('prover', 'judge'),
-      ...either('judge', { path: 'output.content.decision.verdict', equals: 'healed' }, 'remover', 'result'),
+      workflowEdge('judge', 'remover', { condition: { path: 'output.content.decision.verdict', equals: 'healed' } }),
+      workflowEdge('judge', 'second_try', { condition: { path: 'output.content.decision.verdict', equals: 'could_not_tell' } }),
+      workflowEdge('judge', 'result', { kind: 'fallback' }),
+      ...either('second_try', { path: 'output.content.probe', truthy: true }, 'judge_again', 'result'),
+      ...either('judge_again', { path: 'output.content.decision.verdict', equals: 'healed' }, 'remover', 'result'),
       workflowEdge('remover', 'publish'),
       ...either('publish', { path: 'output.content.publication', truthy: true }, 'check', 'result'),
       workflowEdge('check', 'merge', { condition: { path: 'output.content.status', equals: 'passed' } }),
@@ -324,13 +357,24 @@ function either(from: string, condition: AgentWorkflowCondition, then: string, o
   return [workflowEdge(from, then, { condition }), workflowEdge(from, otherwise, { condition: { ...condition, not: true } })];
 }
 
+/** The probe that gave the verdict: the repaired one when there was a second try. */
+function lastProbe({ prover, second_try: second }: Outputs): string {
+  return second?.probe ?? prover.probe;
+}
+
+function lastJudged({ judge, judge_again: again }: Partial<Outputs>): Judged {
+  return (again ?? judge)!;
+}
+
 /** The pull request for a healed note. Links in it are code, so that no one else's issue gets a mention. */
 async function proposalFor(
   note: Note,
   { run, rehearsal = false }: Pick<CrewContext, 'run' | 'rehearsal'>,
-  { issue: { source }, versions: { reading, versions, currentFrom }, judge: { said }, remover }: Outputs,
+  done: Outputs,
   { probe, patchFile }: { probe: string; patchFile: string },
 ): Promise<Proposal> {
+  const { issue: { source }, versions: { reading, versions, currentFrom }, remover } = done;
+  const { said } = lastJudged(done);
   const files: Record<string, string> = { [`probes/${note.id}/probe.mjs`]: probe };
   if (remover.patch !== null) files[`probes/${note.id}/removal.patch`] = await readFile(patchFile, 'utf8');
   const code = (text: string) => `\`${text.replaceAll('`', "'")}\``;
@@ -342,6 +386,7 @@ async function proposalFor(
       `- Linked bug: ${code(note.url)}`,
       `- Old version, ${code(`${name} ${versions!.old}`)}: the bug is there, three times out of three`,
       `- Current version, ${code(`${name} ${versions!.current}`)}: the bug is gone, three times out of three. Read from ${code(currentFrom[name]!)}`,
+      ...(done.second_try === undefined ? [] : ['- This is the second try: the first probe could not tell, and was repaired once']),
       "- **The project's own tests were not run.** The probe is about the package, not about the patch.",
     ].join('\n'),
     `What the probe printed on the old version:\n\n${asPlainText(said.old)}`,
@@ -399,8 +444,14 @@ export async function savedResult(store: WorkflowRunStore, noteId: string): Prom
 }
 
 function collectResult(done: Partial<Outputs>): NoteResult {
-  const decision = done.versions?.decision ?? done.judge!.decision;
-  return { ...decision, patch: done.remover?.patch ?? null, remarks: done.remover?.remarks ?? null, gate: gateOutcome(done) };
+  const decision = done.versions?.decision ?? lastJudged(done).decision;
+  const { patch = null, remarks = null } = done.remover ?? {};
+  return { ...decision, patch, remarks, gate: gateOutcome(done), secondTry: secondTryOf(done) };
+}
+
+function secondTryOf({ judge, second_try: repair, judge_again: again }: Partial<Outputs>): SecondTry | null {
+  if (repair === undefined) return null;
+  return { first: judge!.exitCodes, second: again?.exitCodes ?? null, says: repair.says };
 }
 
 function gateOutcome(done: Partial<Outputs>): GateOutcome | null {
@@ -451,5 +502,5 @@ function explainGate(done: Partial<Outputs>, publication: Publication | null): s
 }
 
 function failure(reason: string): NoteResult {
-  return { verdict: 'error', reason, patch: null, remarks: null, gate: null };
+  return { verdict: 'error', reason, patch: null, remarks: null, gate: null, secondTry: null };
 }

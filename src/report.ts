@@ -4,6 +4,7 @@ import { describeClock, readClock } from './clock.ts';
 import type { ClockReport, LogLine } from './clock.ts';
 import { asPlainText } from './gatekeeper.ts';
 import { readRun } from './runs.ts';
+import { describeExitCodes } from './verdict.ts';
 import type { Verdict } from './verdict.ts';
 import type { GateOutcome, NoteResult } from './workflow.ts';
 
@@ -31,6 +32,7 @@ const VERDICTS: readonly Verdict[] = [
 ];
 const NOT_RUN = "**The project's own tests were not run.**";
 const MAX_REMARKS = 1500;
+const MAX_REPAIR_WORDS = 500;
 
 /** Writes `morning.md` in the folder of a run, from its night log alone. Returns the file and its first line. */
 export function saveReport(root: string, name: string): { file: string; firstLine: string } {
@@ -66,6 +68,7 @@ export function writeReport(name: string, lines: readonly LogLine[]): string {
     '## The clock',
     list(describeClock(clock)),
     '## Verdicts',
+    ...countRepairs(stories),
     verdictTable(stories),
     '',
   ].join('\n\n');
@@ -94,7 +97,7 @@ function proven(stories: readonly Story[]): string[] {
     const { patch, remarks, gate } = story.result!;
     const lines = [
       describePlace(story),
-      `The bug is in ${describeVersion(story, 'old')}, and gone in ${describeVersion(story, 'current')}. Three runs each.`,
+      `The bug is in ${describeVersion(story, 'old')}, and gone in ${describeVersion(story, 'current')}. Three runs each${describeRepair(story)}`,
       ...describeExtras(story),
       `Pull request: ${gate?.url ?? 'none'}, ${plain(gate?.says ?? 'none was opened')}`,
       patch === null ? `No patch. ${NOT_RUN}` : `Patch: ${code(patch)}. ${NOT_RUN}`,
@@ -105,7 +108,7 @@ function proven(stories: readonly Story[]): string[] {
   if (healed.length === 0) parts.push('No workaround was proven to be unnecessary.');
   if (broken.length > 0) {
     parts.push('### Still needed');
-    parts.push(list(broken.map((story) => `${describePlace(story)}. The bug is still in ${describeVersion(story, 'current')}`)));
+    parts.push(list(broken.map((story) => `${describePlace(story)}. The bug is still in ${describeVersion(story, 'current')}${describeRepair(story)}`)));
   }
   return parts;
 }
@@ -124,9 +127,9 @@ function needsYou(stories: readonly Story[]): string[] {
       .filter(({ result }) => result!.patch === null)
       .map(({ id, result }) => `Write the patch for ${code(id)} by hand: ${plain(result!.remarks ?? 'there is none')}`),
     ...withVerdict(stories, 'not_reproduced').map(
-      (story) => `${describePlace(story)}. The probe did not show the bug in ${describeVersion(story, 'old')}, so it proves nothing`,
+      (story) => `${describePlace(story)}. The probe did not show the bug in ${describeVersion(story, 'old')}, so it proves nothing${describeRepair(story)}`,
     ),
-    ...withVerdict(stories, 'flaky').map((story) => `${describePlace(story)}. The runs disagree: ${plain(story.result!.reason)}`),
+    ...withVerdict(stories, 'flaky').map((story) => `${describePlace(story)}. The runs disagree: ${plain(story.result!.reason)}${describeRepair(story)}`),
     ...(healed.some(({ result }) => result!.patch !== null)
       ? ["Before you use a patch, run the project's own tests. The probes are about the packages, not about the patches"]
       : []),
@@ -154,7 +157,8 @@ function wentWrong(stories: readonly Story[], lines: readonly LogLine[], clock: 
 }
 
 function notTested(stories: readonly Story[]): string[] {
-  const because = (verdict: Verdict) => withVerdict(stories, verdict).map((story) => `${describePlace(story)}. ${plain(story.result!.reason)}`);
+  const because = (verdict: Verdict) =>
+    withVerdict(stories, verdict).map((story) => `${describePlace(story)}. ${plain(story.result!.reason)}${describeRepair(story)}`);
   const parts = ["No project's own test suite was run, for any note."];
   const add = (title: string, items: string[]) => {
     if (items.length > 0) parts.push(`### ${title}`, list(items));
@@ -167,9 +171,36 @@ function notTested(stories: readonly Story[]): string[] {
   return parts;
 }
 
+/** How often our own probe was the problem at first, and what the one repair did about it. */
+function countRepairs(stories: readonly Story[]): string[] {
+  const tried = stories.filter(({ result }) => result?.secondTry);
+  if (tried.length === 0) return [];
+  const repaired = tried.filter(isRepaired);
+  const still = withVerdict(repaired, 'could_not_tell').length;
+  return [
+    `${count(tried.length, 'probe', 'probes')} could not tell at first and got one try at a repair. ` +
+      `Changed and judged again: ${repaired.length}, of which ${still} still could not tell. Left as it was: ${tried.length - repaired.length}.`,
+  ];
+}
+
+function isRepaired({ result }: Story): boolean {
+  return Boolean(result?.secondTry?.second);
+}
+
+/** Goes after what is said about a note. Empty when its probe got no second try. */
+function describeRepair({ result }: Story): string {
+  const secondTry = result?.secondTry;
+  if (!secondTry) return '';
+  if (secondTry.second === null) return `. The one repair changed nothing: ${plain(secondTry.says.slice(0, MAX_REPAIR_WORDS))}`;
+  return `. This is after one repair of the probe. At first ${describeExitCodes(secondTry.first)}`;
+}
+
 function verdictTable(stories: readonly Story[]): string {
-  const rows = VERDICTS.map((verdict) => `| ${code(verdict)} | ${withVerdict(stories, verdict).length} |`);
-  return ['| Verdict | Notes |', '|---|---|', ...rows].join('\n');
+  const rows = VERDICTS.map((verdict) => {
+    const notes = withVerdict(stories, verdict);
+    return `| ${code(verdict)} | ${notes.length} | ${notes.filter(isRepaired).length} |`;
+  });
+  return ['| Verdict | Notes | Of these with a repaired probe |', '|---|---|---|', ...rows].join('\n');
 }
 
 function withVerdict(stories: readonly Story[], verdict: Verdict): Story[] {

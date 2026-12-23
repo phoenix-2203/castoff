@@ -7,7 +7,7 @@ import { NightLog } from '../src/night-log.ts';
 import { openStore } from '../src/state.ts';
 import { finishLatePull, runNote, savedResult } from '../src/workflow.ts';
 import type { CrewContext } from '../src/workflow.ts';
-import { createFakeWorld } from './crew-fakes.ts';
+import { createFakeWorld, GOOD_PROBE, UNSURE_PROBE } from './crew-fakes.ts';
 import type { FakeWorld, FakeWorldOptions } from './crew-fakes.ts';
 import { readOwnRepo, startSonar } from './own-repo-fake.ts';
 import type { FakeSonar } from './own-repo-fake.ts';
@@ -70,6 +70,7 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
       says: 'merged, after SonarQube and the GitHub checks passed commit c1',
       isLate: false,
     },
+    secondTry: null,
   });
   assert.deepEqual(stepsDone(), [...TO_REMOVER, 'branch', 'pull', 'merge']);
   const probe = readFileSync(join(temp, 'run/probes/n/probe.mjs'), 'utf8');
@@ -103,6 +104,80 @@ test('only healed goes on to the Remover', async () => {
   assert.equal(stepsDone().at(-1), 'install-2.0.0');
   assert.ok(!existsSync(join(temp, 'run/probes/n/removal.patch')));
   assert.equal(result.gate, null);
+});
+
+describe('the second try of a probe that could not tell', () => {
+  const judged = ['install-1.0.0', 'install-2.0.0'];
+  const toJudge = ['issue', 'reader', 'versions', 'prover', ...judged];
+  const unsure = { old: [2, 2, 2], current: [2, 2, 2] };
+  const loggedCodes = () =>
+    events().filter(({ role, event }) => role === 'judge' && event === 'step_done').map(({ result }) => result.exitCodes);
+  const loggedRepair = () => events().find(({ event, result }) => event === 'step_done' && result.secondTry === true).result;
+
+  test('a repair that gives a clear answer is judged from the start, and its probe is the one that is merged', async () => {
+    const result = await runIn({ probe: UNSURE_PROBE, secondProbe: GOOD_PROBE });
+    assert.equal(result.verdict, 'healed');
+    const healed = { old: [1, 1, 1], current: [0, 0, 0] };
+    assert.deepEqual(result.secondTry, { first: unsure, second: healed, says: 'I fixed the setup.' });
+    assert.deepEqual(loggedCodes(), [unsure, healed]);
+    assert.equal(loggedRepair().changed, true);
+    assert.deepEqual(stepsDone(), [...toJudge, 'second-try', ...judged, 'remover', 'branch', 'pull', 'merge']);
+
+    const { commits, refs, pulls } = readOwnRepo(join(temp, 'world'));
+    assert.equal(commits[refs['main']!]!['probes/n/probe.mjs'], GOOD_PROBE);
+    assert.match(pulls[0]!.body, /This is the second try/);
+    assert.match(pulls[0]!.body, /old version:\n\n````text\nbroken true/);
+    assert.deepEqual(await savedResult(context.store, 'n'), result);
+  });
+
+  test('one version that could not tell is enough for a repair, which can also find that the bug is still there', async () => {
+    const probe = `import buggy from 'buggy';\nprocess.exit(buggy.broken ? 1 : 2);`;
+    const result = await runIn({ probe, secondProbe: 'process.exit(1);' });
+    assert.equal(result.verdict, 'still_broken');
+    assert.deepEqual(result.secondTry!.first, { old: [1, 1, 1], current: [2, 2, 2] });
+  });
+
+  test('a repair that changes nothing leaves the verdict, and nothing runs again', async () => {
+    const result = await runIn({ probe: UNSURE_PROBE });
+    assert.equal(result.verdict, 'could_not_tell');
+    assert.deepEqual(result.secondTry, { first: unsure, second: null, says: 'It cannot be tested this way.' });
+    assert.equal(loggedRepair().changed, false);
+    assert.deepEqual(stepsDone(), [...toJudge, 'second-try']);
+  });
+
+  test('a second exit 2 is the end: there is no third try', async () => {
+    const result = await runIn({ probe: UNSURE_PROBE, secondProbe: `${UNSURE_PROBE}// changed\n` });
+    assert.equal(result.verdict, 'could_not_tell');
+    assert.deepEqual(result.secondTry, { first: unsure, second: unsure, says: 'I fixed the setup.' });
+    assert.deepEqual(stepsDone(), [...toJudge, 'second-try', ...judged]);
+  });
+
+  test('a repair that breaks the file does not count, and says so', async () => {
+    const result = await runIn({ probe: UNSURE_PROBE, secondProbe: ' ' });
+    assert.equal(result.verdict, 'could_not_tell');
+    assert.match(result.secondTry!.says, /^the repair did not work: Tirion did not write probe\.mjs/);
+  });
+
+  test('a clear answer is never tried again', async () => {
+    for (const [probe, verdict] of [['process.exit(0);', 'not_reproduced'], ['process.exit(1);', 'still_broken']] as const) {
+      rmSync(join(temp, 'world'), { recursive: true, force: true });
+      context.store = openStore(temp, verdict, 'n');
+      const result = await runIn({ probe, secondProbe: GOOD_PROBE });
+      assert.deepEqual([result.verdict, result.secondTry], [verdict, null]);
+      assert.deepEqual(stepsDone(), toJudge);
+    }
+  });
+
+  test('Tirion sees both runs, but not which one is which', async () => {
+    await runIn({ probe: `import buggy from 'buggy';\nconsole.log('saw', buggy.broken);\nprocess.exit(2);` });
+    const prompt = readFileSync(join(temp, 'world', 'second-try-prompt.txt'), 'utf8');
+    const printed = [...prompt.matchAll(/\[BEGIN RUN ([AB]) PRINTED .*\]\n(.*)\n\[END/g)].map(([, run, text]) => [run, text]);
+    assert.deepEqual(printed.map(([run]) => run), ['A', 'B']);
+    assert.deepEqual(printed.map(([, text]) => text).sort(), ['saw false', 'saw true']);
+    // The log knows which one was shown first.
+    assert.equal(printed[0]![1], loggedRepair().runA === 'old' ? 'saw true' : 'saw false');
+    assert.doesNotMatch(prompt, /\b(?:old|older|new|newer|healed)\b|current version|1\.0\.0|2\.0\.0/i);
+  });
 });
 
 test('the pull request says what was not tested, and its links leave no mention elsewhere', async () => {

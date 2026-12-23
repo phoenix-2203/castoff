@@ -102,6 +102,32 @@ describe('each part', () => {
     assert.match(section(report, 'Verdicts'), /\| `cannot_test` \| 1 \|/);
   });
 
+  test('repaired probes are counted separately, and named where they are told', () => {
+    const first = { old: [2, 2, 2], current: [2, 2, 2] };
+    const repaired = { secondTry: { first, second: first, says: 'I fixed it.' } };
+    const report = writeReport(
+      'x',
+      logOf([
+        ...noteLines('good', 'healed', { ...healed, ...repaired }),
+        ...noteLines('plain', 'healed', healed),
+        ...noteLines('again', 'could_not_tell', repaired),
+        ...noteLines('same', 'could_not_tell', { secondTry: { first, second: null, says: 'It needs a server.' } }),
+      ]),
+    );
+    const verdicts = section(report, 'Verdicts');
+    assert.match(verdicts, /3 probes could not tell at first and got one try at a repair\. Changed and judged again: 2, of which 1 still could not tell\. Left as it was: 1\./);
+    assert.match(verdicts, /\| `healed` \| 2 \| 1 \|/);
+    assert.match(verdicts, /\| `could_not_tell` \| 2 \| 1 \|/);
+    assert.equal(section(report, 'What is proven').match(/This is after one repair of the probe/g)!.length, 1);
+    assert.match(section(report, 'What was not tested'), /`same\.js`.*The one repair changed nothing: It needs a server\./);
+  });
+
+  test('a log from before the second try can still be read', () => {
+    const report = writeReport('x', logOf(noteLines('was-unclear', 'not_reproduced')));
+    assert.doesNotMatch(report, /repair of the probe|got one try/);
+    assert.match(report, /\| `not_reproduced` \| 1 \| 0 \|/);
+  });
+
   test('a late result and a retry count as the log ends', () => {
     const waiting = { ...gate, merged: false, says: 'no result', isLate: true };
     const late = logOf([...noteLines('good', 'healed', { ...healed, gate: waiting }), { noteId: 'good', role: 'gatekeeper', event: 'late_result', result: gate }]);

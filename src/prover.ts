@@ -1,8 +1,10 @@
+import { randomInt } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { copyProbeKit } from './judge.ts';
 import { asData, DATA_RULE, editWithTirion } from './tirion.ts';
 import type { TirionOptions } from './tirion.ts';
+import type { VersionPick } from './versions.ts';
 
 export interface ProbeSubject {
   packageName: string;
@@ -17,7 +19,38 @@ export async function writeProbe(
   file: string,
   options: TirionOptions,
 ): Promise<string> {
-  return editProbe({ prompt: proverPrompt(subject), before: null, file }, options);
+  return (await editProbe({ prompt: proverPrompt(subject), before: null, file }, options)).probe;
+}
+
+export interface SecondTryJob {
+  subject: ProbeSubject;
+  /** The probe that could not tell. */
+  probe: string;
+  /** What run A and run B printed. The caller mixes the order, and never says which version is which. */
+  printed: readonly [string, string];
+  file: string;
+}
+
+/**
+ * Gives Tirion one chance to repair a probe that could not tell. Returns the new source, or null when Tirion changed
+ * nothing, and what it said.
+ */
+export async function retryProbe(
+  { subject, probe, printed, file }: SecondTryJob,
+  options: TirionOptions,
+): Promise<{ probe: string | null; answer: string }> {
+  const edited = await editProbe({ prompt: secondTryPrompt(subject, probe, printed), before: probe, file }, options);
+  return { probe: edited.probe === probe ? null : edited.probe, answer: edited.answer };
+}
+
+/** Puts what the two versions printed in random order, without the version numbers in it. */
+export function mixRuns(
+  said: { old: string; current: string },
+  versions: VersionPick,
+): { runA: 'old' | 'current'; printed: [string, string] } {
+  const hide = (text: string) => text.replaceAll(versions.old, '[version]').replaceAll(versions.current, '[version]');
+  const [old, current] = [hide(said.old), hide(said.current)];
+  return randomInt(2) === 0 ? { runA: 'old', printed: [old, current] } : { runA: 'current', printed: [current, old] };
 }
 
 /** Has Tirion fix what SonarQube found in a probe. Saves it at `file` and returns its new source. */
@@ -25,7 +58,7 @@ export async function repairProbe(
   { probe, problems, file }: { probe: string; problems: readonly string[]; file: string },
   options: TirionOptions,
 ): Promise<string> {
-  const repaired = await editProbe({ prompt: repairPrompt(problems), before: probe, file }, options);
+  const { probe: repaired } = await editProbe({ prompt: repairPrompt(problems), before: probe, file }, options);
   if (repaired === probe) throw new Error('Tirion changed nothing in the probe');
   return repaired;
 }
@@ -33,7 +66,7 @@ export async function repairProbe(
 async function editProbe(
   { prompt, before, file }: { prompt: string; before: string | null; file: string },
   options: TirionOptions,
-): Promise<string> {
+): Promise<{ probe: string; answer: string }> {
   const dir = await mkdtemp(join(options.workDir, 'prover-'));
   try {
     await copyProbeKit(dir);
@@ -42,7 +75,7 @@ async function editProbe(
     const probe = await readFile(join(dir, 'probe.mjs'), 'utf8').catch(() => '');
     if (probe.trim() === '') throw new Error(`Tirion did not write probe.mjs. It said: ${answer}`);
     await saveFile(file, probe);
-    return probe;
+    return { probe, answer };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -69,8 +102,8 @@ export async function saveFile(file: string, text: string): Promise<void> {
 }
 
 // The versions are left out on purpose: a probe that knows them could check the number instead of the bug.
-export function proverPrompt({ packageName, extraPackages, bug, issue }: ProbeSubject): string {
-  const packages = [packageName, ...extraPackages].map((name) => `\`${name}\``).join(', ');
+export function proverPrompt(subject: ProbeSubject): string {
+  const { packageName, bug, issue } = subject;
   return `Write one file, \`probe.mjs\`, in the current folder. It is a tiny standalone Node script that shows whether a bug in the npm package \`${packageName}\` is present.
 
 ${DATA_RULE}
@@ -79,7 +112,41 @@ ${asData('BUG', bug)}
 
 ${asData('ISSUE', `${issue.title}\n\n${issue.body}`)}
 
-The same script runs against a version that has the bug and against a newer one. Its exit code is the only thing that counts:
+The same script runs against a version that has the bug and against a newer one. ${probeRules(subject)}
+
+The packages are not installed here and you cannot run the script, so write it with care. Change no other file.`;
+}
+
+/** It says neither which run was which version, nor which answer would be welcome, so that the repair cannot aim for one. */
+export function secondTryPrompt(subject: ProbeSubject, probe: string, [runA, runB]: readonly [string, string]): string {
+  const { packageName, bug, issue } = subject;
+  return `Edit one file, \`probe.mjs\`, in the current folder. It is a tiny standalone Node script that has to show whether a bug in the npm package \`${packageName}\` is present. It ran against two versions of the package, called run A and run B here, in random order. At least one of the two ended with exit code 2, "could not tell", so the script did not do its job.
+
+${DATA_RULE}
+
+${asData('BUG', bug)}
+
+${asData('ISSUE', `${issue.title}\n\n${issue.body}`)}
+
+${asData('PROBE', probe)}
+
+${asData('RUN A PRINTED', runA || '(nothing)')}
+
+${asData('RUN B PRINTED', runB || '(nothing)')}
+
+Fix the setup so the probe can tell. Keep testing the same behaviour.
+- Find out from what was printed why it could not tell, and repair that.
+- Do not change what counts as the right or the wrong behaviour, and do not turn a case where the script cannot know into an answer.
+- If it cannot be tested this way, say so and change nothing.
+
+${probeRules(subject)}
+
+The packages are not installed here and you cannot run the script. Change no other file. End with one or two sentences: what was wrong, and what you changed or why you changed nothing.`;
+}
+
+function probeRules({ packageName, extraPackages }: ProbeSubject): string {
+  const packages = [packageName, ...extraPackages].map((name) => `\`${name}\``).join(', ');
+  return `Its exit code is the only thing that counts:
 - \`process.exit(0)\`: the bug is absent. The right behaviour was seen.
 - \`process.exit(1)\`: the bug is present. The wrong behaviour described above was seen.
 - \`process.exit(2)\`: could not tell, such as when the setup before the bug did not work.
@@ -97,7 +164,5 @@ Rules:
 - Test the behaviour itself. Never read a version number, a package.json or the package's source code.
 - Use ES module syntax. Import only \`./probe-kit.mjs\`, ${packages} and Node's built-in modules.
 - It runs without a browser, cannot write files or start processes, and must end within 20 seconds.
-- Print what it saw with \`console.log\` before it exits.
-
-The packages are not installed here and you cannot run the script, so write it with care. Change no other file.`;
+- Print what it saw with \`console.log\` before it exits.`;
 }

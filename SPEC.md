@@ -34,6 +34,16 @@ A closed issue is only a hint. It proves nothing.
 
 Unknown is never counted as healed.
 
+## Second try
+
+When the verdict would be `could_not_tell`, the Prover gets one chance to repair the probe, and the Judge runs it again on both versions from the start.
+
+- The Prover sees the probe and what both runs printed, as data inside markers. They are called run A and run B, in random order and without version numbers. It is not told which version is old or new, nor which answer we hope for.
+- It fixes the setup and keeps testing the same behaviour. If the bug cannot be tested this way, it says so and changes nothing. Then the verdict stays `could_not_tell`, and nothing runs again.
+- One repair at most. A probe that gave any other answer is never repaired this way, also not a flaky one.
+- Exit 1 on the old version and 0 on the current one stays the only way to `healed`.
+- The log records the first and the second exit codes and what the repair did. The report counts repaired probes separately.
+
 ## The crew (Omega)
 
 One Omega workflow per note. Outer queue, one note at a time.
@@ -43,7 +53,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Scout | code | Finds notes with `gh search code`, reads files with `gh api`. Does not clone repos |
 | Reader | agent | Says whether the note is a real workaround, and names the npm package and the bug |
 | Historian | code | Issue state, close date, old and current versions from npm publish dates |
-| Prover | agent, through Tirion | Writes the probe |
+| Prover | agent, through Tirion | Writes the probe, and repairs it once when it could not tell |
 | Judge | code | Runs the probe on both versions, gives the verdict |
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check and every GitHub check pass on that exact commit. A missing or old result is never a pass |

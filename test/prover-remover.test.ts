@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { proverPrompt, writeProbe } from '../src/prover.ts';
+import { mixRuns, proverPrompt, secondTryPrompt, writeProbe } from '../src/prover.ts';
 import { writeRemovalPatch } from '../src/remover.ts';
 import { installFakes } from './fakes.ts';
 
@@ -59,6 +59,30 @@ describe('Prover', () => {
     assert.match(prompt, /wait at least 1 second before you look/);
     assert.match(prompt, /Import only `\.\/probe-kit\.mjs`, `react`, `react-dom` and Node's built-in modules/);
     assert.match(prompt, /\[BEGIN ISSUE .*\]\nT\n\nB\n\[END/);
+  });
+});
+
+describe('the second try', () => {
+  const subject = { packageName: 'react', extraPackages: [], bug: 'It breaks.', issue: { title: 'T', body: 'B' } };
+
+  test('the prompt asks to fix the setup only, and has the probe and both runs as data', () => {
+    const prompt = secondTryPrompt(subject, 'the probe', ['one', '']);
+    assert.match(prompt, /Fix the setup so the probe can tell\. Keep testing the same behaviour\./);
+    assert.match(prompt, /If it cannot be tested this way, say so and change nothing\./);
+    assert.match(prompt, /\[BEGIN PROBE .*\]\nthe probe\n\[END PROBE/);
+    assert.match(prompt, /\[BEGIN RUN A PRINTED .*\]\none\n\[END RUN A/);
+    assert.match(prompt, /\[BEGIN RUN B PRINTED .*\]\n\(nothing\)\n\[END RUN B/);
+  });
+
+  test('mixRuns uses both orders, says which it took, and hides the version numbers', () => {
+    const orders = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      const { runA, printed } = mixRuns({ old: 'first react@18.3.1', current: 'second react@19.0.0' }, { old: '18.3.1', current: '19.0.0' });
+      const inOrder = ['first react@[version]', 'second react@[version]'];
+      assert.deepEqual(printed, runA === 'old' ? inOrder : inOrder.reverse());
+      orders.add(runA);
+    }
+    assert.deepEqual([...orders].sort(), ['current', 'old']);
   });
 });
 

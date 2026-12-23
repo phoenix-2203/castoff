@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { runCrew } from '../src/crew.ts';
 import type { CrewOptions } from '../src/crew.ts';
-import { createFakeWorld } from './crew-fakes.ts';
+import { createFakeWorld, GOOD_PROBE, UNSURE_PROBE } from './crew-fakes.ts';
 import type { FakeWorld } from './crew-fakes.ts';
 import { installFakes } from './fakes.ts';
 import { madeUpNight } from './made-up-night.ts';
@@ -114,6 +114,29 @@ describe('kill -9 in the middle of the second note', () => {
       assert.equal(names.filter((name) => name === 'note_resume').length, 1);
     });
   }
+});
+
+test('kill -9 between the repair of a probe and the second judging: the repair is not done again', async () => {
+  world = createFakeWorld(join(temp, 'world'), { probe: UNSURE_PROBE, secondProbe: GOOD_PROBE });
+  writeFileSync(join(root, 'one.json'), JSON.stringify([world.note('first')]));
+  writeFileSync(world.holdFile('second-try'), '');
+  const { child, finished } = start('run', '--notes', 'one.json');
+  await until('the repair', () => world.effects().includes('start second-try'));
+  // The repair may finish now, and the second judging stops at its first install.
+  writeFileSync(world.holdFile('install-1.0.0'), '');
+  rmSync(world.holdFile('second-try'));
+  await until('the second judging', () => world.effects().filter((line) => line === 'start install-1.0.0').length === 2);
+  killGroup(child);
+  await finished;
+  assert.match((await castoff('status')).output, /first: next step is judge_again/);
+
+  rmSync(world.holdFile('install-1.0.0'));
+  const { code, output } = await castoff('run', '--notes', 'one.json');
+  assert.equal(code, 0, output);
+  assert.match(output, /first: continuing\nfirst: healed .*\n  second try: the probe was repaired once, at first old exited 2, 2, 2, current exited 2, 2, 2\n/);
+  const judged = ['install-1.0.0', 'install-2.0.0'];
+  assert.deepEqual(done(), ['issue', 'reader', 'versions', 'prover', ...judged, 'second-try', ...judged, 'remover', 'branch', 'pull', 'merge']);
+  assert.equal(world.effects().filter((line) => line === 'start second-try').length, 1);
 });
 
 describe('kill -9 after GitHub did it, before the crew could save that', () => {

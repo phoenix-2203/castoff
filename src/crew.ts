@@ -10,6 +10,7 @@ import { saveReport } from './report.ts';
 import { readRun } from './runs.ts';
 import type { Scout, ScoutOptions } from './scout.ts';
 import { forgetNote, openStore, prepareState } from './state.ts';
+import { describeExitCodes } from './verdict.ts';
 import { finishLatePull, runNote, savedResult, savedRun } from './workflow.ts';
 import type { CrewContext, NoteResult } from './workflow.ts';
 import { errorText } from './work.ts';
@@ -260,8 +261,12 @@ export async function crewStatus(root: string): Promise<string[]> {
   return lines;
 }
 
-function describeResult(id: string, { verdict, reason, patch, remarks, gate }: NoteResult): string[] {
+function describeResult(id: string, { verdict, reason, patch, remarks, gate, secondTry }: NoteResult): string[] {
   const lines = [`${id}: ${verdict} (${reason})`];
+  if (secondTry) {
+    const outcome = secondTry.second === null ? 'the one repair changed nothing' : 'the probe was repaired once';
+    lines.push(`  second try: ${outcome}, at first ${describeExitCodes(secondTry.first)}`);
+  }
   if (patch !== null) lines.push(`  patch: ${patch} (the project's own tests were not run)`);
   if (remarks !== null) lines.push(`  remover: ${remarks.replaceAll('\n', '\n    ')}`);
   if (gate !== null) lines.push(`  pull request: ${gate.url ?? 'none'}, ${gate.says}`);

@@ -21,6 +21,8 @@ export interface FakeWorldOptions {
   issue?: object;
   reading?: object;
   probe?: string;
+  /** What Tirion makes of a probe that could not tell. Without it, Tirion changes nothing. */
+  secondProbe?: string;
   /** What Tirion makes of the probe when SonarQube failed it. */
   repairedProbe?: string;
   wanted?: string;
@@ -31,6 +33,11 @@ export interface FakeWorldOptions {
   /** Fake Tirion fails its first call with this message. */
   tirionFailsOnce?: string;
 }
+
+/** Shows the bug of the fake package. */
+export const GOOD_PROBE = `import buggy from 'buggy';\nconsole.log('broken', buggy.broken);\nprocess.exit(buggy.broken ? 1 : 0);\n`;
+/** Always exits 2. */
+export const UNSURE_PROBE = `import { couldNotTell } from './probe-kit.mjs';\ncouldNotTell('the setup failed');\n`;
 
 const URL = 'https://github.com/dep/buggy/issues/7';
 export const FILE = 'src/slider.test.js';
@@ -46,7 +53,7 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
   const effectsFile = join(dir, 'effects.log');
   const holdFile = (step: string) => join(dir, `hold-${step}`);
   const reading = { link: 'workaround', packageName: 'buggy', extraPackages: [], bug: 'It breaks.', cannotTest: null, ...options.reading };
-  const probe = options.probe ?? `import buggy from 'buggy';\nconsole.log('broken', buggy.broken);\nprocess.exit(buggy.broken ? 1 : 0);\n`;
+  const probe = options.probe ?? GOOD_PROBE;
   const issue = {
     title: 'It breaks',
     body: 'Badly.',
@@ -82,6 +89,13 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       await step('reader', () => say(${JSON.stringify(JSON.stringify(reading))}));
     } else if (prompt.startsWith('Write one file')) {
       await step('prover', () => { fs.writeFileSync('probe.mjs', ${JSON.stringify(probe)}); say('Wrote it.'); });
+    } else if (prompt.includes('Fix the setup so the probe can tell')) {
+      fs.writeFileSync(${JSON.stringify(join(dir, 'second-try-prompt.txt'))}, prompt);
+      const second = ${JSON.stringify(options.secondProbe ?? null)};
+      await step('second-try', () => {
+        if (second !== null) fs.writeFileSync('probe.mjs', second);
+        say(second === null ? 'It cannot be tested this way.' : 'I fixed the setup.');
+      });
     } else if (prompt.startsWith('Edit one file, \`probe.mjs\`')) {
       await step('repair', () => { fs.writeFileSync('probe.mjs', ${JSON.stringify(options.repairedProbe ?? `${probe}// repaired
 `)}); say('Repaired it.'); });
