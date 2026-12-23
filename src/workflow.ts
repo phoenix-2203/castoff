@@ -192,9 +192,13 @@ export async function runNote(note: Note, context: CrewContext, saved: SavedProb
     clocks.waits(waits);
     context.onWait?.(waits);
   };
+  let working: Promise<unknown> = Promise.resolve();
   /** Does one step of this note. */
-  const workOn = <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> =>
-    work({ log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait }, action);
+  const workOn = <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> => {
+    const step = work({ log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait }, action);
+    working = Promise.allSettled([working, step]);
+    return step;
+  };
 
   const step = <Name extends ToolStepName>(
     name: Name,
@@ -411,11 +415,11 @@ export async function runNote(note: Note, context: CrewContext, saved: SavedProb
   });
 
   try {
-    await app.runWorkflow(workflow, { ...note }, {
-      threadId: note.id,
-      checkpointer: createWorkflowCheckpointer({ store }),
-      signal,
-    });
+    // When the signal aborts, Omega returns at once and leaves the step behind. That one has to stop what it started,
+    // clean up and log its end before the note is over.
+    await app
+      .runWorkflow(workflow, { ...note }, { threadId: note.id, checkpointer: createWorkflowCheckpointer({ store }), signal })
+      .finally(() => working);
     const result = await savedResult(store, note.id);
     return result ?? failure('the workflow stopped without a result');
   } catch (error) {

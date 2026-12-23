@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { NightLog } from '../src/night-log.ts';
 import { openStore } from '../src/state.ts';
 import { finishLatePull, runNote, savedResult } from '../src/workflow.ts';
@@ -399,8 +400,13 @@ test('a usage limit is waited for and never fails the note', async () => {
   ]);
 });
 
-test('a note that waits too long in all is an error, and its last wait is closed in the log', async () => {
-  Object.assign(context, { waitMs: 200, noteWaitMs: 500 });
+test('a note that waits too long in all is an error, and its last wait is closed in the log', async (t) => {
+  // The clock moves only when the note waits, so three waits fit, however slow the machine is.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const onWait = (waits: boolean) => {
+    if (waits) setImmediate(() => t.mock.timers.tick(200));
+  };
+  Object.assign(context, { waitMs: 200, noteWaitMs: 500, onWait });
   const result = await runIn({ tirionAlwaysFails: 'You have hit your usage limit' });
   assert.equal(result.verdict, 'error');
   assert.match(result.reason, /the note used up its waiting time/);
@@ -408,6 +414,26 @@ test('a note that waits too long in all is an error, and its last wait is closed
   const names = events().map(({ event }) => event);
   assert.equal(names.filter((name) => name === 'wait').length, 3);
   assert.deepEqual(names.slice(-2), ['wait_end', 'step_failed']);
+});
+
+test('a note that is cut off is over only when its running step has ended', async () => {
+  const abort = new AbortController();
+  const { log } = context;
+  const wait = log.wait.bind(log);
+  // A step can need a while to stop, such as when Tirion has to be ended first.
+  log.wait = async (...about) => {
+    try {
+      return await wait(...about);
+    } finally {
+      await sleep(200);
+    }
+  };
+  Object.assign(context, { signal: abort.signal, onWait: () => abort.abort(new Error('the hard limit')) });
+  const result = await runIn({ tirionAlwaysFails: 'You have hit your usage limit' });
+  const names = events().map(({ event }) => event);
+  assert.deepEqual(names.slice(-2), ['wait_end', 'step_failed']);
+  assert.equal(result.verdict, 'error');
+  assert.match(result.reason, /the hard limit/);
 });
 
 test('a request that needs a person is refused and logged', async () => {
