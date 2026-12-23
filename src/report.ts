@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describeClock, readClock } from './clock.ts';
 import type { ClockReport, LogLine } from './clock.ts';
 import { asPlainText } from './gatekeeper.ts';
+import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
+import type { Review } from './review-log.ts';
 import { readRun } from './runs.ts';
 import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
@@ -18,17 +20,19 @@ const NOT_RUN = "**The project's own tests were not run.**";
 const MAX_REMARKS = 1500;
 const MAX_REPAIR_WORDS = 500;
 
-/** Writes `morning.md` in the folder of a run, from its night log alone. Returns the file and its first line. */
+type Reviews = ReadonlyMap<string, Review>;
+
+/** Writes `morning.md` in the folder of a run, from its night log and its reviews. Returns the file and its first line. */
 export function saveReport(root: string, name: string): { file: string; firstLine: string } {
   const run = readRun(root, name);
-  const report = writeReport(run.name, run.lines);
+  const report = writeReport(run.name, run.lines, new ReviewLog(run.dir).read());
   const file = join(run.dir, 'morning.md');
   writeFileSync(file, report);
   return { file, firstLine: report.split('\n')[0]! };
 }
 
-/** The morning report. Every number in it is counted from the log. */
-export function writeReport(name: string, lines: readonly LogLine[]): string {
+/** The morning report. Every number in it is counted from the log, or from the reviews when there are any. */
+export function writeReport(name: string, lines: readonly LogLine[], reviews: Reviews | null = null): string {
   const stories = readStories(lines);
   const clock = readClock(lines);
   const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean };
@@ -44,7 +48,8 @@ export function writeReport(name: string, lines: readonly LogLine[]): string {
     title,
     `Run ${code(name)}. It ended because: ${stop?.reason === undefined ? 'it was killed, or is still going on' : plain(stop.reason)}.`,
     '## What is proven',
-    ...proven(stories),
+    ...(reviews === null ? [] : [countReviews(reviews)]),
+    ...proven(stories, reviews),
     '## What needs you',
     ...needsYou(stories),
     '## What went wrong',
@@ -60,7 +65,19 @@ export function writeReport(name: string, lines: readonly LogLine[]): string {
   ].join('\n\n');
 }
 
-function proven(stories: readonly Story[]): string[] {
+/** A review looks at the patch. It never changes a verdict. */
+function countReviews(reviews: Reviews): string {
+  const all = [...reviews.values()];
+  const counts = REVIEW_RESULTS.map((result) => `${code(result)} ${all.filter((review) => review.result === result).length}`);
+  return `Reviews of the patches: ${counts.join(', ')}.`;
+}
+
+function describeReview(review: Review | undefined): string {
+  if (review === undefined) return 'Review of the patch: none yet';
+  return [`Review of the patch: ${code(review.result)}`, ...review.reasons.map((reason) => `  - ${plain(reason)}`)].join('\n');
+}
+
+function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
   const healed = withVerdict(stories, 'healed');
   const broken = withVerdict(stories, 'still_broken');
   const parts = healed.map((story) => {
@@ -71,6 +88,7 @@ function proven(stories: readonly Story[]): string[] {
       ...describeExtras(story),
       `Pull request: ${gate?.url ?? 'none'}, ${plain(gate?.says ?? 'none was opened')}`,
       patch === null ? `No patch. ${NOT_RUN}` : `Patch: ${code(patch)}. ${NOT_RUN}`,
+      ...(patch === null || reviews === null ? [] : [describeReview(reviews.get(story.id))]),
     ];
     const said = remarks === null ? '' : `\n\nWhat the Remover said about the patch, unchecked:\n\n${asPlainText(remarks.slice(0, MAX_REMARKS))}`;
     return `### Can come off: ${code(story.id)}\n\n${list(lines)}${said}`;

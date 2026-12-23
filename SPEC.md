@@ -57,9 +57,10 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Judge | code | Runs the probe on both versions, gives the verdict |
 | Remover | agent, through Tirion | For `healed` only: edits the affected file so the workaround is gone, saved as a patch |
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check and every GitHub check pass on that exact commit. A missing or old result is never a pass |
+| Reviewer | agent | After the run, with `castoff review`: answers four questions about each patch. Code gives the result |
 | Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run, and beside every version where it was read from |
 
-- The Reader is an Omega agent. Its model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
+- The Reader and the Reviewer are Omega agents. Their model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
 - Every file change is made by headless Tirion (`tirion --prompt`), started by Omega's subagent runner.
 - If SonarQube fails a probe, its issues go back to Tirion for one repair. If it fails again, the pull request stays open and is reported.
 
@@ -85,7 +86,36 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result and reasons under each `Can come off`.
+
+## Reviews of the patches
+
+A probe proves something about a package. It says nothing about the patch: the Remover sees one file, so it cannot know who else uses what it takes out, or which versions the project still supports. `castoff review <run>` looks at every `healed` note of a finished run that has a patch. A review never changes a verdict.
+
+1. **The project:** a shallow clone in a temporary folder that is removed after, at the commit in the log, otherwise at the default branch. The commit is recorded. At most 5 minutes per clone. It is only read: no install, scripts, hooks, LFS files or submodules. Links are written as plain text files, so none can lead out of the folder.
+2. **Facts, found by plain code:**
+   - whether the patch applies to that commit
+   - whether it changes code, or only comments
+   - which exported names, object keys and type members it takes out, and which other files have the same name in their code, with file and line. This goes by name, so it can be another thing with the same name. Files that import the changed file come first
+   - where the project names the package
+   - what each `package.json` from the file's folder up to the root says about versions of the package (`dependencies`, `peerDependencies`, `optionalDependencies`, `devDependencies`, `engines`), and whether npm knows a version in that range from before the fix
+3. **The Reviewer** gets the facts, the note, the patch, the probe and what it printed, and the lines around each use, as data inside markers. It answers four questions with yes, no or cannot tell, one sentence, and a file and line that must exist:
+   - Would the patch break another file of the project?
+   - Does the project still support versions that have the bug?
+   - Does the project use the package in a way that the probe did not test? Also yes when the probe takes a different path on the two versions
+   - Does the code around the workaround still depend on it, or have another reason for it?
+4. **Code decides:**
+
+| Result | When |
+|---|---|
+| `ready_to_propose` | The patch applies, it changes code, and all four answers are no |
+| `needs_a_person` | Anything else, with the reasons |
+| `could_not_review` | The clone or the agent failed, or its answer is not usable, with the reason |
+
+- Each review is one line in `runs/<start time>/review.jsonl`, on the disk before the next one starts. After a kill, the same command goes on with the notes that have no line. The night log is never written to.
+- Limits, the network, the time for one note and a full disk work as they do in the crew. Waits are told on the screen. A note that runs out of time is `could_not_review`.
+- It takes the crew's lock, so a crew and a review never run at once in the same folder.
+- For a long list, not every use is shown: 15 for each name and 30 of the package. The facts say how many more there are.
 
 ## The strict clock
 
