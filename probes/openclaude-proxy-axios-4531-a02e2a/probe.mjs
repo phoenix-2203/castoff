@@ -6,7 +6,6 @@ import { couldNotTell, sleep } from './probe-kit.mjs';
 // A local tunneling proxy. It answers plain http:// requests itself, accepts CONNECT,
 // and hangs up on an https:// request that is sent to it without a tunnel.
 const seen = [];
-let tunnelTarget;
 let tlsStarted = false;
 
 const proxy = http.createServer((req, res) => {
@@ -16,7 +15,6 @@ const proxy = http.createServer((req, res) => {
 });
 proxy.on('connect', (req, socket, head) => {
   seen.push(`CONNECT ${req.url}`);
-  tunnelTarget = req.url;
   socket.on('error', () => {});
   const onBytes = (bytes) => {
     tlsStarted = bytes[0] === 0x16; // TLS handshake record (Client Hello)
@@ -59,7 +57,7 @@ if (seen.some((line) => line.startsWith('POST '))) {
   console.log('BUG PRESENT: the POST for https:// went straight to the proxy, without a tunnel');
   process.exit(1);
 }
-if (tunnelTarget === 'target.test:443' && tlsStarted) {
+if (seen.includes('CONNECT target.test:443') && tlsStarted) {
   console.log('BUG ABSENT: axios opened a CONNECT tunnel and started TLS through it');
   process.exit(0);
 }
