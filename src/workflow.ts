@@ -177,7 +177,7 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
       current: runs.current.map((run) => run.exitCode),
     });
     const said = { old: runs.old[0]!.output.trim(), current: runs.current[0]!.output.trim() };
-    return { output: { decision, said }, summary: { ...decision, said } };
+    return { output: { decision, said }, summary: { ...decision, install: runs.install, said } };
   };
 
   /** The verdict was proved before these steps, so a problem in one is reported and does not change it. */

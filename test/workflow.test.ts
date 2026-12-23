@@ -83,6 +83,20 @@ test('a healed note goes through every step and leaves a probe and a patch', asy
   assert.deepEqual(await savedResult(context.store, 'n'), result);
 });
 
+/** How the log says the packages were installed. */
+const loggedInstall = () => events().find(({ role, event }) => role === 'judge' && event === 'step_done').result.install;
+
+test('the log says that the packages were installed normally', async () => {
+  await runIn();
+  assert.equal(loggedInstall(), 'normal');
+});
+
+test('a peer conflict with the current version installs both again, and the log says so', async () => {
+  assert.equal((await runIn({ peerConflict: true })).verdict, 'healed');
+  assert.equal(loggedInstall(), 'legacy-peer-deps');
+  assert.deepEqual(stepsDone().filter((name) => name.startsWith('install')), ['install-1.0.0', 'install-1.0.0', 'install-2.0.0']);
+});
+
 test('only healed goes on to the Remover', async () => {
   const result = await runIn({ probe: 'process.exit(1);' });
   assert.equal(result.verdict, 'still_broken');

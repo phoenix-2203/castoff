@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { runBothVersions, runProbe } from '../src/judge.ts';
-import type { ProbeOptions } from '../src/judge.ts';
+import type { BothRuns, ProbeOptions } from '../src/judge.ts';
 import { decideVerdict } from '../src/verdict.ts';
+import { WaitError } from '../src/waiting.ts';
+import { installFakes } from './fakes.ts';
 import { startRegistry } from './registry.ts';
 import type { FakeRegistry } from './registry.ts';
 
@@ -19,9 +22,13 @@ before(async () => {
   const packages = {
     buggy: { '1.0.0': 'exports.broken = true;', '2.0.0': 'exports.broken = false;' },
     helper: { '3.1.0': `exports.version = '3.1.0';`, '3.2.0': `exports.version = '3.2.0';` },
-    plugin: { '1.0.0': `exports.name = 'plugin';` },
+    plugin: { '1.0.0': '', '2.0.0': '', '3.0.0': '' },
   };
-  registry = await startRegistry(join(temp, 'registry'), packages, { 'plugin@1.0.0': { buggy: '^1.0.0' } });
+  registry = await startRegistry(join(temp, 'registry'), packages, {
+    'plugin@1.0.0': { helper: '^3.1.0', buggy: '^1.0.0' },
+    'plugin@2.0.0': { helper: '^3.1.0', buggy: '^2.0.0' },
+    'plugin@3.0.0': { helper: '^3.1.0', buggy: '*' },
+  });
   options = { parentDir, registry: registry.url };
 });
 
@@ -62,15 +69,6 @@ describe('extra packages', () => {
     assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, 'helper 3.1.0\n']));
   });
 
-  test('install even when one does not allow the version under test as its peer', async () => {
-    const probe = `import buggy from 'buggy';
-      import plugin from 'plugin';
-      if (plugin.name !== 'plugin') process.exit(2);
-      process.exit(buggy.broken ? 1 : 0);`;
-    const request = { packageName: 'buggy', extraPackages: { plugin: '1.0.0' }, probe };
-    const { old, current } = await runBothVersions(request, { old: '1.0.0', current: '2.0.0' }, options);
-    assert.deepEqual([...old, ...current].map((run) => run.exitCode), [1, 1, 1, 0, 0, 0]);
-  });
 
   test('follow the same name and version checks', async () => {
     const withExtras = (extraPackages: Record<string, string>) =>
@@ -78,6 +76,89 @@ describe('extra packages', () => {
     await assert.rejects(withExtras({ '../evil': '1.0.0' }), /not an npm package name: \.\.\/evil/);
     await assert.rejects(withExtras({ helper: '^3.1.0' }), /not an exact version: \^3\.1\.0/);
     await assert.rejects(withExtras({ buggy: '2.0.0' }), /cannot also be an extra/);
+  });
+});
+
+describe('the way of installing', () => {
+  const versions = { old: '1.0.0', current: '2.0.0' };
+
+  describe('with a real npm', () => {
+    // npm adds the peer `helper` by itself in a normal install only, which shows how each version was installed.
+    const probe = `import { existsSync } from 'node:fs';
+      import buggy from 'buggy';
+      console.log('helper', existsSync('node_modules/helper'));
+      process.exit(buggy.broken ? 1 : 0);`;
+    const cases = [
+      ['3.0.0', 'no conflict', 'normal', 'helper true\n'],
+      ['1.0.0', 'a conflict with the current version only', 'legacy-peer-deps', 'helper false\n'],
+      ['2.0.0', 'a conflict with the old version only', 'legacy-peer-deps', 'helper false\n'],
+    ] as const;
+    for (const [plugin, name, way, output] of cases) {
+      test(`${name}: both versions use ${way}`, async () => {
+        const request = { packageName: 'buggy', extraPackages: { plugin }, probe };
+        const { old, current, install } = await runBothVersions(request, versions, options);
+        assert.equal(install, way);
+        assert.deepEqual(old.map((run) => [run.exitCode, run.output]), Array(3).fill([1, output]));
+        assert.deepEqual(current.map((run) => [run.exitCode, run.output]), Array(3).fill([0, output]));
+      });
+    }
+  });
+
+  describe('with a fake npm', () => {
+    const EDGES_OUT = `npm error Cannot read properties of null (reading 'edgesOut')`;
+    /** Runs both versions with an npm that fails like this. Returns each call: its version, flag and folder. */
+    const runWithFake = async (t: TestContext, failure: { normal: string; legacy?: string }) => {
+      const dir = mkdtempSync(join(temp, 'fake-'));
+      const calls = join(dir, 'calls');
+      writeFileSync(calls, '');
+      const npm = `
+        import fs from 'node:fs';
+        const legacy = process.argv.includes('--legacy-peer-deps');
+        const { buggy } = JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies;
+        const clean = !fs.existsSync('node_modules');
+        fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ buggy, legacy, clean }) + '\\n');
+        fs.mkdirSync('node_modules', { recursive: true });
+        const failure = ${JSON.stringify(failure)}[legacy ? 'legacy' : 'normal'];
+        if (failure !== undefined) { console.error(failure); process.exit(1); }`;
+      const realPath = process.env['PATH'];
+      t.after(() => {
+        process.env['PATH'] = realPath;
+      });
+      process.env['PATH'] = installFakes(join(dir, 'bin'), { npm });
+      const outcome = await runBothVersions({ packageName: 'buggy', probe: 'process.exit(0)' }, versions, { parentDir }).catch(
+        (error: Error) => error,
+      );
+      return { outcome, calls: readFileSync(calls, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)) };
+    };
+
+    test('the edgesOut crash is tried again with the flag, in clean folders', async (t) => {
+      const { outcome, calls } = await runWithFake(t, { normal: EDGES_OUT });
+      assert.equal((outcome as BothRuns).install, 'legacy-peer-deps');
+      assert.deepEqual(calls, [
+        { buggy: '1.0.0', legacy: false, clean: true },
+        { buggy: '1.0.0', legacy: true, clean: true },
+        { buggy: '2.0.0', legacy: true, clean: true },
+      ]);
+    });
+
+    test('it is tried again only once, and the error names the flag', async (t) => {
+      const { outcome, calls } = await runWithFake(t, { normal: 'npm error code ERESOLVE', legacy: EDGES_OUT });
+      assert.match((outcome as Error).message, /^npm install --legacy-peer-deps buggy@1\.0\.0 exited 1: .*edgesOut/);
+      assert.equal(calls.length, 2);
+    });
+
+    test('any other failure is not tried again, also after a mere warning about ERESOLVE', async (t) => {
+      const normal = 'npm warn ERESOLVE overriding peer dependency\nnpm error code ETARGET';
+      const { outcome, calls } = await runWithFake(t, { normal });
+      assert.match((outcome as Error).message, /^npm install buggy@1\.0\.0 exited 1: [\s\S]*ETARGET/);
+      assert.equal(calls.length, 1);
+    });
+
+    test('a lost network still asks for a wait', async (t) => {
+      const { outcome, calls } = await runWithFake(t, { normal: 'npm error code ENOTFOUND' });
+      assert.ok(outcome instanceof WaitError);
+      assert.equal(calls.length, 1);
+    });
   });
 });
 

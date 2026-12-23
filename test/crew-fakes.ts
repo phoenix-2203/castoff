@@ -26,6 +26,8 @@ export interface FakeWorldOptions {
   wanted?: string;
   /** What SonarQube says about each commit in our own repo. */
   sonar?: SonarPlan;
+  /** npm refuses the current version unless it gets --legacy-peer-deps. */
+  peerConflict?: boolean;
   /** Fake Tirion fails its first call with this message. */
   tirionFailsOnce?: string;
 }
@@ -95,6 +97,10 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
       await step('versions', () => console.log(${JSON.stringify(JSON.stringify({ time, versions: Object.keys(time) }))}));
     } else {
       const { buggy } = JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies;
+      if (${options.peerConflict === true} && buggy === '2.0.0' && !process.argv.includes('--legacy-peer-deps')) {
+        console.error('npm error code ERESOLVE');
+        process.exit(1);
+      }
       await step('install-' + buggy, () => {
         fs.mkdirSync('node_modules/buggy', { recursive: true });
         fs.writeFileSync('node_modules/buggy/index.js', 'exports.broken = ' + (buggy === '1.0.0') + ';');
