@@ -5,7 +5,6 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { LogLine } from '../src/clock.ts';
 import { chooseStart } from '../src/recheck.ts';
@@ -14,6 +13,7 @@ import { createFakeWorld, GOOD_PROBE, UNSURE_PROBE } from './crew-fakes.ts';
 import type { FakeWorld, FakeWorldOptions } from './crew-fakes.ts';
 import { startSonar } from './own-repo-fake.ts';
 import type { FakeSonar } from './own-repo-fake.ts';
+import { until } from './until.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 let temp: string;
@@ -56,13 +56,6 @@ async function castoff(...args: string[]): Promise<string> {
   const { code, output } = await start(...args).finished;
   assert.equal(code, 0, output);
   return output;
-}
-
-async function until(what: string, ready: () => boolean): Promise<void> {
-  for (let waited = 0; !ready(); waited += 20) {
-    if (waited > 30_000) throw new Error(`timed out waiting for ${what}. Side effects: ${world.effects()}`);
-    await sleep(20);
-  }
 }
 
 const runs = () => readdirSync(join(root, 'runs')).sort((a, b) => (a < b ? -1 : 1));
@@ -125,7 +118,7 @@ describe('castoff recheck', () => {
     await enter({ published: WITH_BUG, broken: ['1.0.0'] });
     writeFileSync(world.holdFile('install-1.0.0'), '');
     const { child, finished } = start('recheck', first);
-    await until('the third version', () => world.effects().includes('start install-1.0.0'));
+    await until('the third version', finished, () => world.effects().includes('start install-1.0.0'));
     child.kill('SIGKILL');
     await finished;
     const before = snapshot(join(root, 'runs', first));

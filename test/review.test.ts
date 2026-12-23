@@ -4,7 +4,6 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { cloneProject } from '../src/clone.ts';
 import type { Review } from '../src/review-log.ts';
@@ -13,6 +12,7 @@ import type { ReviewOptions } from '../src/review.ts';
 import { installFakes } from './fakes.ts';
 import { ANSWERS, BUG_URL, commitAll, createReviewWorld, writeFiles } from './review-fakes.ts';
 import type { Files, MadeUpNote, ReviewWorld, ReviewWorldOptions } from './review-fakes.ts';
+import { until } from './until.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const BEFORE = `import buggy from 'buggy';
@@ -356,17 +356,11 @@ test('kill -9 between two reviews: the second start does only the note that is l
     child.stderr.on('data', (chunk) => (output += chunk));
     return { child, finished: new Promise<string>((resolve) => child.on('close', () => resolve(output))) };
   };
-  const until = async (what: string, ready: () => boolean) => {
-    for (let waited = 0; !ready(); waited += 20) {
-      if (waited > 30_000) throw new Error(`timed out waiting for ${what}: ${world.effects()}`);
-      await sleep(20);
-    }
-  };
   const asked = () => world.effects().filter((line) => line === 'start tirion ask').length;
 
   writeFileSync(world.holdFile(2), '');
   const { child, finished } = start();
-  await until('the second note', () => asked() === 2);
+  await until('the second note', finished, () => asked() === 2);
   child.kill('SIGKILL');
   await finished;
   assert.deepEqual(reviews().map(({ noteId }) => noteId), ['one']);

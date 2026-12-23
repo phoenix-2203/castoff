@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { NOTE_MS, NOTE_WAIT_MS } from '../src/crew.ts';
 import { NightLog } from '../src/night-log.ts';
 import { openStore } from '../src/state.ts';
 import { finishLatePull, runNote, savedResult } from '../src/workflow.ts';
@@ -31,8 +32,8 @@ beforeEach(async () => {
     store: openStore(temp, 'the-run', 'n'),
     log: NightLog.start(join(temp, 'runs')),
     waitMs: 10,
-    noteMs: 60_000,
-    noteWaitMs: 60_000,
+    noteMs: NOTE_MS,
+    noteWaitMs: NOTE_WAIT_MS,
     gate: { pollMs: 5, limitMs: 30 },
   };
   mkdirSync(join(temp, 'world'));
@@ -401,18 +402,19 @@ test('a usage limit is waited for and never fails the note', async () => {
 });
 
 test('a note that waits too long in all is an error, and its last wait is closed in the log', async (t) => {
-  // The clock moves only when the note waits, so three waits fit, however slow the machine is.
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  // Each wait takes 25 minutes of 60, so nothing is left for the fourth, however slow the machine is. Only the date is
+  // moved: a connection of the test before this one can still have to clear a timer of its own.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const onWait = (waits: boolean) => {
-    if (waits) setImmediate(() => t.mock.timers.tick(200));
+    if (waits) t.mock.timers.tick(25 * 60_000);
   };
-  Object.assign(context, { waitMs: 200, noteWaitMs: 500, onWait });
+  Object.assign(context, { noteWaitMs: 60 * 60_000, onWait });
   const result = await runIn({ tirionAlwaysFails: 'You have hit your usage limit' });
   assert.equal(result.verdict, 'error');
   assert.match(result.reason, /the note used up its waiting time/);
   assert.deepEqual(await savedResult(context.store, 'n'), result);
   const names = events().map(({ event }) => event);
-  assert.equal(names.filter((name) => name === 'wait').length, 3);
+  assert.equal(names.filter((name) => name === 'wait').length, 4);
   assert.deepEqual(names.slice(-2), ['wait_end', 'step_failed']);
 });
 

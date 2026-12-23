@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { HOUR } from '../src/clock.ts';
 import { runCrew } from '../src/crew.ts';
@@ -16,6 +15,7 @@ import { installFakes } from './fakes.ts';
 import { madeUpNight } from './made-up-night.ts';
 import { readOwnRepo, startSonar } from './own-repo-fake.ts';
 import type { FakeSonar } from './own-repo-fake.ts';
+import { until } from './until.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 let temp: string;
@@ -64,13 +64,6 @@ function killGroup(child: ChildProcess): void {
   }
 }
 
-async function until(what: string, ready: () => boolean): Promise<void> {
-  for (let waited = 0; !ready(); waited += 20) {
-    if (waited > 30_000) throw new Error(`timed out waiting for ${what}. Side effects: ${world.effects()}`);
-    await sleep(20);
-  }
-}
-
 const STEPS = ['issue', 'reader', 'versions', 'prover', 'install-1.0.0', 'install-2.0.0', 'remover', 'branch', 'pull', 'merge'];
 const done = () => world.effects().filter((line) => line.startsWith('done ')).map((line) => line.slice(5));
 const logs = () => readdirSync(join(root, 'runs'));
@@ -84,7 +77,7 @@ describe('kill -9 in the middle of the second note', () => {
       writeFileSync(world.holdFile(step, 2), '');
       const { child, finished } = start('run', '--notes', 'notes.json');
       const startsOf = () => world.effects().filter((line) => line === `start ${step}`).length;
-      await until(`the second ${step}`, () => startsOf() === 2);
+      await until(`the second ${step}`, finished, () => startsOf() === 2);
 
       const before = STEPS.slice(0, STEPS.indexOf(step));
       assert.deepEqual(done(), [...STEPS, ...before]);
@@ -95,7 +88,7 @@ describe('kill -9 in the middle of the second note', () => {
 
       writeFileSync(world.holdFile(step, 3), '');
       const again = start('run', '--notes', 'notes.json');
-      await until(`${step} to start again`, () => startsOf() === 3);
+      await until(`${step} started again`, again.finished, () => startsOf() === 3);
       // From here the leftover Tirion would finish too, if the new crew had not stopped it.
       for (const nth of [2, 3]) rmSync(world.holdFile(step, nth));
       const { code, output } = await again.finished;
@@ -122,11 +115,11 @@ test('kill -9 between the repair of a probe and the second judging: the repair i
   writeFileSync(join(root, 'one.json'), JSON.stringify([world.note('first')]));
   writeFileSync(world.holdFile('second-try'), '');
   const { child, finished } = start('run', '--notes', 'one.json');
-  await until('the repair', () => world.effects().includes('start second-try'));
+  await until('the repair', finished, () => world.effects().includes('start second-try'));
   // The repair may finish now, and the second judging stops at its first install.
   writeFileSync(world.holdFile('install-1.0.0'), '');
   rmSync(world.holdFile('second-try'));
-  await until('the second judging', () => world.effects().filter((line) => line === 'start install-1.0.0').length === 2);
+  await until('the second judging', finished, () => world.effects().filter((line) => line === 'start install-1.0.0').length === 2);
   killGroup(child);
   await finished;
   assert.match((await castoff('status')).output, /first: next step is judge_again/);
@@ -145,7 +138,7 @@ describe('kill -9 after GitHub did it, before the crew could save that', () => {
     test(`${step} is found done and not repeated`, async () => {
       writeFileSync(world.holdAfterFile(step, 2), '');
       const { child, finished } = start('run', '--notes', 'notes.json');
-      await until(`the second ${step}`, () => done().filter((name) => name === step).length === 2);
+      await until(`the second ${step}`, finished, () => done().filter((name) => name === step).length === 2);
       child.kill('SIGKILL');
       await finished;
 
@@ -209,7 +202,7 @@ describe('someone without the right to push to our repo', () => {
     test(`kill -9 ${when}: the same command goes on, and does no finished step again`, async () => {
       writeFileSync(hold(), '');
       const { child, finished } = start(...args);
-      await until(effect, () => count(effect) === times);
+      await until(effect, finished, () => count(effect) === times);
       killGroup(child);
       await finished;
       rmSync(hold());
@@ -250,7 +243,7 @@ test('a new run has its own state, and does the notes again', async () => {
 test('a killed rehearsal is continued by a rehearsal, never by a real run', async () => {
   writeFileSync(world.holdFile('reader'), '');
   const { child, finished } = start('run', '--notes', 'notes.json', '--rehearsal');
-  await until('the reader', () => world.effects().includes('start reader'));
+  await until('the reader', finished, () => world.effects().includes('start reader'));
   child.kill('SIGKILL');
   await finished;
   rmSync(world.holdFile('reader'));
@@ -299,7 +292,7 @@ describe('when a run stops', () => {
     const stopAt = new Date(Date.now() + HOUR);
     const running = runHere({ notes: [world.note('first')], stopAt });
     // The limit comes once the step is there, however long that took.
-    await until('the prover', () => world.effects().includes('start prover'));
+    await until('the prover', running, () => world.effects().includes('start prover'));
     mock.timers.enable({ apis: ['Date'], now: stopAt });
     try {
       await running;
@@ -327,7 +320,7 @@ describe('when a run stops', () => {
 test('a second crew is refused while the first one runs', async () => {
   writeFileSync(world.holdFile('issue'), '');
   const first = start('run', '--notes', 'notes.json');
-  await until('the first crew', () => world.effects().length > 0);
+  await until('the first step', first.finished, () => world.effects().length > 0);
   const second = await castoff('run', '--notes', 'notes.json');
   assert.equal(second.code, 1);
   assert.match(second.output, new RegExp(`another crew is running \\(process ${first.child.pid}\\)`));

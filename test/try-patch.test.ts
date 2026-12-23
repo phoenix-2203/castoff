@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { setInterval as every } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { installCommand } from '../src/try-install.ts';
 import { asUser, Machine } from '../src/try-machine.ts';
@@ -11,6 +12,7 @@ import { checkInputs, decideTry, parseReport, TRY_ARTIFACT, TRY_FILE, TRY_JOB, T
 import type { CheckReport, TryReport } from '../src/try-report.ts';
 import { createJobWorld, fakeJest, IS_PATCHED, NOTE, PLAIN_PATH, REPO } from './try-fakes.ts';
 import type { JobWorldOptions } from './try-fakes.ts';
+import { until } from './until.ts';
 
 const realPath = process.env['PATH'];
 let temp: string;
@@ -26,22 +28,10 @@ afterEach(() => {
 });
 
 const KEY = '0123456789abcdef';
-const LIMIT_MS = 60_000;
+/** Far more than any test needs. Only one test is about it, and that one moves the clock itself. */
+const LIMIT_MS = 20 * 60_000;
 const machineFor = (path: string) => new Machine({ user: null, home, path, deadline: Date.now() + LIMIT_MS });
 
-/** Also works while a test holds `setTimeout`, because this uses another timer. */
-function until(what: string, ready: () => boolean): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let looks = 0;
-    const timer = setInterval(() => {
-      const isReady = ready();
-      if (!isReady && ++looks < 1500) return;
-      clearInterval(timer);
-      if (isReady) resolve();
-      else reject(new Error(`timed out waiting for ${what}`));
-    }, 20);
-  });
-}
 const textOf = (name: string) => (existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : '');
 
 /** Both steps of a job, on this machine, with a made-up project. */
@@ -116,7 +106,7 @@ describe('what counts against a patch', () => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     const trying = decideIn({ tools: { jest: hangs } });
     // The time is up in the middle of the third run, however long the first two took.
-    await until('the third run', () => textOf('jest-runs').length === 3);
+    await until('the third run', trying, () => textOf('jest-runs').length === 3);
     t.mock.timers.tick(LIMIT_MS);
     const { result, reasons } = await trying;
     assert.equal(result, 'could_not_try');
@@ -308,18 +298,26 @@ describe('the machine', () => {
       return true;
     }
   };
+  /** They were killed before this, and the system only has to clear them away. Counted in looks, not in time. */
+  const waitForEnd = async (pids: number[]) => {
+    let looks = 0;
+    for await (const _ of every(20)) {
+      if (pids.every(isGone)) return;
+      assert.ok(++looks < 1500, `still running: ${pids.filter((pid) => !isGone(pid))}`);
+    }
+  };
 
   test('ends a command after its time, with everything it started', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const command = ['/bin/sh', '-c', 'sleep 600 & echo $$ $! > pids; sleep 600'];
     const running = machineFor(PLAIN_PATH).run(command, { cwd: home, limitMs: 300 });
-    await until('the command', () => textOf('pids').endsWith('\n'));
+    await until('the command', running, () => textOf('pids').endsWith('\n'));
     t.mock.timers.tick(300);
     const ended = await running;
     assert.deepEqual([ended.timedOut, ended.exitCode], [true, null]);
     const pids = textOf('pids').trim().split(' ').map(Number);
     assert.equal(pids.length, 2);
-    await until('the end of what it started', () => pids.every(isGone));
+    await waitForEnd(pids);
   });
 
   test('does not wait for what a command leaves running, and says when there is no such command', async () => {
@@ -327,7 +325,7 @@ describe('the machine', () => {
     const { exitCode, timedOut, stdout } = await machine.run(['/bin/sh', '-c', 'sleep 600 & echo $!'], { cwd: home, limitMs: 20_000 });
     assert.deepEqual([exitCode, timedOut], [0, false]);
     assert.match(stdout, /^\d+\n$/);
-    await until('the end of what it left running', () => isGone(Number(stdout)));
+    await waitForEnd([Number(stdout)]);
     assert.equal((await machine.run(['no-such-program'], { cwd: home, limitMs: 1000 })).exitCode, null);
     writeFileSync(join(home, 'a'), 'text');
     assert.deepEqual([await machine.read(join(home, 'a')), await machine.read(join(home, 'b'))], ['text', null]);

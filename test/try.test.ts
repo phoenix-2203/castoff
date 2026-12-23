@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { TryLog } from '../src/try-log.ts';
 import type { Try } from '../src/try-log.ts';
 import type { CheckReport } from '../src/try-report.ts';
@@ -12,6 +11,7 @@ import { tryRun } from '../src/try.ts';
 import type { TryOptions } from '../src/try.ts';
 import { readOnlyFile } from '../src/unzip.ts';
 import { installFakes } from './fakes.ts';
+import { until } from './until.ts';
 import { zipOf } from './zip.ts';
 
 const COMMIT = 'a'.repeat(40);
@@ -140,13 +140,6 @@ async function tryNow(options: Partial<TryOptions> = {}): Promise<Record<string,
   return Object.fromEntries(tries().map((one) => [one.noteId, one]));
 }
 
-async function until(what: string, ready: () => boolean): Promise<void> {
-  for (let waited = 0; !ready(); waited += 20) {
-    if (waited > 30_000) throw new Error(`timed out waiting for ${what}`);
-    await sleep(20);
-  }
-}
-
 test('each of the three results, with what ran and why', async () => {
   makeWorld({
     good: {},
@@ -198,7 +191,7 @@ test('never more than 4 jobs at a time', async () => {
   // No job ends before there are as many as there can be.
   writeFileSync(join(world(), 'hold'), '');
   const trying = tryNow();
-  await until('the first jobs', () => log('running.log').length === 4);
+  await until('the first jobs', trying, () => log('running.log').length === 4);
   rmSync(join(world(), 'hold'));
   await trying;
   assert.equal(started().length, 9);
@@ -255,7 +248,7 @@ describe('kill -9 never starts a job twice', () => {
     makeWorld({ one: {} });
     writeFileSync(join(world(), 'hold'), '');
     const { child, finished } = start(60_000);
-    await until('the job', () => started().length === 1 && saved().job !== null);
+    await until('the job', finished, () => started().length === 1 && saved().job !== null);
     child.kill('SIGKILL');
     await finished;
     assert.ok(!existsSync(join(runDir(), 'tries.jsonl')));
@@ -268,7 +261,7 @@ describe('kill -9 never starts a job twice', () => {
     makeWorld({ one: {} });
     writeFileSync(join(world(), 'hold-answer'), '');
     const { child, finished } = start(60_000);
-    await until('the request', () => started().length === 1);
+    await until('the request', finished, () => started().length === 1);
     child.kill('SIGKILL');
     rmSync(join(world(), 'hold-answer'));
     await finished;
