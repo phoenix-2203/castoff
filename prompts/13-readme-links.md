@@ -1,0 +1,10 @@
+One last small job. No crew is running. Pull main first. Never use `git add .` or `-A`.
+
+1. **Two sentences on the web page.** A reader saw 33 and 48 on the same page and did not understand why they differ. In `src/page.ts`:
+   - The text above the strip becomes: "Each bar is one note, in the order the crew took them. Colour and height show the answer it had at 08:48, when the crew stopped. The hours below are Lagos time." Take the time from the log.
+   - The sentence about later rechecks moves to right under the heading "Where the 195 notes stand now", and becomes: "These differ from the numbers above. Later rechecks tried more versions and changed 86 answers: ", then the links as they are now. Without later runs there is no such sentence. If notes were added, still say how many.
+   Change the tests that go with it. Make the page again with `node src/cli.ts page 2026-12-23T00-46-03.481Z 2026-12-23T07-59-58.390Z 2026-12-23T10-14-57.221Z 2026-12-23T13-00-22.675Z 2026-12-23T13-00-44.656Z`. The numbers must stay the same. Commit the code and `docs/index.html`.
+2. **README.** Copy `~/nightshift/evidence/README-final.md` to `README.md` and `~/nightshift/evidence/report.png` to `docs/report.png`. In your last job you checked the README and may have found things that are wrong. If any of them is still in this version, or if something new in it does not fit the code, correct the fact with the smallest possible change and leave the style. Check these numbers against `runs/2026-12-23T00-46-03.481Z/night.jsonl`: for 178 of the 195 notes `fixedAt` is more than a year before 23 December 2026, and the median is about five years. Run the commands under "Check our numbers in a minute" in a fresh clone. Check that every link opens.
+3. Copy `~/nightshift/prompts/13-readme-links.md` to `prompts/`, unchanged.
+
+One commit per point, each pushed with plain `git push origin main`. Finish when all tests pass and the gate on main is green with 0 open issues, without excluding, marking or skipping anything. Tell me the last commit and every correction you made in point 2, with the old and the new words. Aim for 15 minutes.
