@@ -188,8 +188,8 @@ function whyNotFixed(facts: IssueFacts): string | null {
 
 /** Each version once, from low to high. The current one can be there for two ways of installing: the first one counts. */
 export function sortTested(tested: readonly Tested[]): Tested[] {
-  const isFirst = ({ version }: Tested, i: number) => tested.findIndex((one) => one.version === version) === i;
-  return tested.filter(isFirst).sort((a, b) => compareVersions(a.version, b.version));
+  const first = tested.filter((one, i) => tested.findIndex(({ version }) => version === one.version) === i);
+  return first.sort((a, b) => compareVersions(a.version, b.version));
 }
 
 function describeTested(tested: readonly Tested[], current: string): string {
