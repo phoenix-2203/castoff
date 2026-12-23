@@ -69,10 +69,17 @@ test('the numbers count every note once, now and after the night, and the page h
   const shown = [...section(page, 'numbers').matchAll(/<strong>(\d+)<\/strong> ([^<]+)<\/a> <span>(\d+) after the night/g)].map(([, now, label, then]) => `${label}: ${now} (${then} after the night)`);
   assert.deepEqual(shown, numbers.slice(2, 8));
   assert.equal(numbers.slice(2, 8).reduce((sum, line) => sum + Number(/: (\d+)/.exec(line)![1]), 0), 10);
-  assert.match(section(page, 'numbers'), /Later rechecks changed 2 answers: <a href="[^"]+\/runs\/later\/night\.jsonl">later<\/a>\./);
+  assert.match(section(page, 'numbers'), /^Where the 10 notes stand now<\/h2>\n<p>These differ from the numbers above\. Later rechecks tried more versions and changed 2 answers: <a href="[^"]+\/runs\/later\/night\.jsonl">later<\/a>\.<\/p>\n<ul/);
   assert.equal([...section(page, 'night').matchAll(/<rect class="\w+" x=/g)].length, 10);
   const rows = [...page.matchAll(/<tr data-answer=/g)].length + [...page.matchAll(/<article>/g)].length;
   assert.equal(rows, 10);
+});
+
+test('later rechecks are only named when there are any, with the notes that they added', () => {
+  writeRun(root, 'night', [{ id: 'one', verdict: 'still_broken' }]);
+  writeRun(root, 'later', [{ id: 'one', verdict: 'healed' }, { id: 'new', verdict: 'healed' }]);
+  assert.doesNotMatch(make('night').page, /These differ|Later rechecks/);
+  assert.match(section(make('night', 'later').page, 'numbers'), /changed 1 answer and added 1 note: <a /);
 });
 
 test('the greeting is about the night alone, in the time of Lagos', () => {
@@ -80,6 +87,7 @@ test('the greeting is about the night alone, in the time of Lagos', () => {
   const { page, numbers } = make('night', 'later');
   assert.equal(numbers[0], 'the night: Wednesday 23 December 2026, 23:30 to 02:55 in Lagos, 3 h 25 min');
   assert.match(page, /<h1>Good morning\.<\/h1>\n<p class="lead">The crew worked from 23:30 to 02:55, Lagos time\. That is 3 h 25 min\. It looked at 10 notes in 2 projects\. Nobody touched it/);
+  assert.match(section(page, 'night'), /show the answer it had at 02:55, when the crew stopped\. The hours below are Lagos time\.</);
   assert.match(section(page, 'night'), />00<\/text>\n<text [^>]*>01<\/text>\n<text [^>]*>02<\/text>/);
 });
 

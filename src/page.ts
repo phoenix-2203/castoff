@@ -135,7 +135,7 @@ function writeNight({ night, clock }: PageData): Html {
   );
   return html`<section class="night" aria-labelledby="night">
 <h2 id="night">The night, note by note</h2>
-<p>Each bar is one note, in the order the crew took them. Colour and height show the answer it had by the morning. The hours below are Lagos time.</p>
+<p>Each bar is one note, in the order the crew took them. Colour and height show the answer it had at ${showClock(clock.to)}, when the crew stopped. The hours below are Lagos time.</p>
 <svg class="strip" width="100%" height="126" aria-hidden="true">
 ${bars}${writeHours(night, clock.from)}</svg>
 <ul class="legend">
@@ -170,12 +170,12 @@ function writeNumbers(data: PageData, links: PageLinks): Html {
   );
   const names = later.map((name, i) => html`${i === 0 ? '' : ', '}${logLink(name, links)}`);
   const extra = data.notes.length - data.night.length;
-  const changed = html`<p>Later rechecks changed ${count(countChanged(data), 'answer', 'answers')}${extra === 0 ? '' : ` and added ${count(extra, 'note', 'notes')}`}: ${names}.</p>`;
+  const changed = html`<p>These differ from the numbers above. Later rechecks tried more versions and changed ${count(countChanged(data), 'answer', 'answers')}${extra === 0 ? '' : ` and added ${count(extra, 'note', 'notes')}`}: ${names}.</p>`;
   return html`<section aria-labelledby="numbers">
 <h2 id="numbers">Where the ${count(data.notes.length, 'note stands', 'notes stand')} now</h2>
+${later.length === 0 ? null : changed}
 <ul class="numbers">
 ${numbers}</ul>
-${later.length === 0 ? null : changed}
 </section>`;
 }
 
