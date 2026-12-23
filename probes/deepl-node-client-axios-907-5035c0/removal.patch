@@ -1,0 +1,17 @@
+diff --git a/src/client.ts b/src/client.ts
+index 1e40e76..8765897 100644
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -468,12 +468,6 @@ export class HttpClient {
+                 });
+             }
+ 
+-            if (axiosRequestConfig.responseType === 'text') {
+-                // Workaround for axios-bug: https://github.com/axios/axios/issues/907
+-                if (typeof response.data === 'object') {
+-                    response.data = JSON.stringify(response.data);
+-                }
+-            }
+             return {
+                 statusCode: response.status,
+                 content: response.data,
