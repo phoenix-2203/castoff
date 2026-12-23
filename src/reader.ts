@@ -3,7 +3,7 @@ import type { ModelProvider, ModelRequest, ModelResponse, OmegaAgent } from '@fu
 import type { LinkedIssue, Source } from './historian.ts';
 import { assertPackageName } from './judge.ts';
 import type { Note } from './notes.ts';
-import { asData, DATA_RULE } from './tirion.ts';
+import { asData, DATA_RULE, readJsonAnswer } from './tirion.ts';
 import type { IssueFacts } from './verdict.ts';
 
 export interface Reading {
@@ -16,7 +16,7 @@ export interface Reading {
   cannotTest: string | null;
 }
 
-const MODEL_ID = 'tirion-ask';
+export const MODEL_ID = 'tirion-ask';
 const CONTEXT_LINES = 30;
 const MAX_PLACES = 3;
 
@@ -92,14 +92,8 @@ function excerpt(text: string, note: Note): string {
 /** Checks the Reader's answer. A model wrote it, so nothing in it is taken on trust. */
 export function parseReading(answer: string): Reading {
   const bad = (what: string) => new Error(`the Reader gave a bad answer (${what}): ${answer.slice(0, 500)}`);
-  // Models like to wrap JSON in a code fence.
-  const json = /^```(?:json)?\n([\s\S]*)\n```$/.exec(answer.trim())?.[1] ?? answer;
-  let value: Record<string, unknown>;
-  try {
-    value = Object(JSON.parse(json));
-  } catch {
-    throw bad('not JSON');
-  }
+  const value = readJsonAnswer(answer);
+  if (value === null) throw bad('not JSON');
 
   const { link, packageName, extraPackages, bug, cannotTest } = value;
   if (link !== 'workaround' && link !== 'mention' && link !== 'own_change') throw bad('link');
