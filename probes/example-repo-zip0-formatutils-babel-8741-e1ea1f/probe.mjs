@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import * as babelModule from "@babel/core";
 import * as pluginModule from "@babel/plugin-transform-typescript";
 import { couldNotTell, sleep } from "./probe-kit.mjs";
@@ -14,14 +15,9 @@ const compile = (source) =>
     sourceType: "script",
   }).code;
 
-// Runs compiled code and returns the value it passes to report().
-const run = (code) => {
-  let value;
-  new Function("report", code)((v) => {
-    value = v;
-  });
-  return value;
-};
+// Runs compiled code in a context of its own, which holds only report().
+// The code ends with the report() call, so the result is the value it passes.
+const run = (code) => runInNewContext(code, { report: (value) => value });
 
 const body = "enum Direction { Left, Right }\nreport(Direction.Right);";
 
