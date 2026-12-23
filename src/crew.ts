@@ -11,7 +11,7 @@ import type { Scout, ScoutOptions } from './scout.ts';
 import { forgetNote, openStore, prepareState } from './state.ts';
 import { describeExitCodes } from './verdict.ts';
 import { finishLatePull, runNote, savedResult, savedRun } from './workflow.ts';
-import type { CrewContext, NoteResult } from './workflow.ts';
+import type { CrewContext, NoteResult, SavedProbe } from './workflow.ts';
 import { errorText } from './work.ts';
 
 export interface CrewOptions {
@@ -27,9 +27,30 @@ export interface CrewOptions {
   rehearsal?: boolean;
   /** Goes on with the last run, and does its notes that ended in `error` again. */
   retryErrors?: boolean;
+  /** Set when `notes` are those of an earlier run. */
+  recheck?: Recheck;
   freeBytes?: () => number;
   waitMs?: number;
   scout?: Pick<ScoutOptions, 'queries' | 'searchEveryMs'>;
+}
+
+export interface Recheck {
+  /** What the start line of the log says about it. */
+  from: RecheckedRun;
+  /** What the first run has of a note, by its id. A note without it is done from the start. */
+  saved: ReadonlyMap<string, SavedProbe>;
+}
+
+/** Verdict to the number of notes that have it. */
+export type VerdictCounts = Record<string, number>;
+
+export interface RecheckedRun {
+  run: string;
+  /** How many notes of that run are not done again. */
+  leftOut: number;
+  /** The verdicts that run gave to the notes that are done again, and to the ones left out. */
+  before: VerdictCounts;
+  leftOutBefore: VerdictCounts;
 }
 
 export const NOTE_MS = 25 * 60_000;
@@ -42,7 +63,8 @@ const NOTES_AHEAD = 30;
 
 /** Works through the notes one at a time. A run that was killed continues from its last saved step. */
 export async function runCrew(options: CrewOptions): Promise<void> {
-  const { root, say, rehearsal = false, retryErrors = false, stopAt = null, workHours = DEFAULT_WORK_HOURS } = options;
+  const { root, say, recheck, rehearsal = false, retryErrors = false, stopAt = null, workHours = DEFAULT_WORK_HOURS } = options;
+  const details = { workHours, notes: options.notes === undefined ? 'queue' : options.notes.length };
   prepareState(root);
   const lock = takeLock(root);
   try {
@@ -51,7 +73,8 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       rehearsal,
       stopAt: stopAt?.toISOString() ?? null,
       reopen: retryErrors,
-      details: { workHours, notes: options.notes === undefined ? 'queue' : options.notes.length },
+      recheck: recheck?.from.run ?? null,
+      details: recheck === undefined ? details : { ...details, recheck: recheck.from },
     });
     say(`log: ${relative(root, log.file)}`);
     if (continued) say('continuing the last run');
@@ -158,7 +181,7 @@ class Crew {
     const { repo, path, url } = note;
     this.#log.write({ noteId: note.id, event: resumed ? 'note_resume' : 'note_start', result: { repo, path, url } });
     say(`${note.id}: ${resumed ? 'continuing' : 'started'}`);
-    const result = await runNote(note, this.#contextFor(store));
+    const result = await runNote(note, this.#contextFor(store), this.#options.recheck?.saved.get(note.id));
     this.#noteWaits = false;
     if (this.#abort.signal.aborted) {
       this.#log.write({ noteId: note.id, event: 'cut_off', result: errorText(this.#abort.signal.reason) });

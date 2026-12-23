@@ -6,6 +6,7 @@ import { crewStatus, runCrew } from './crew.ts';
 import { nextLocalTime } from './night.ts';
 import { readNotesFile } from './notes.ts';
 import { fillQueue } from './queue.ts';
+import { recheckRun } from './recheck.ts';
 import { saveReport } from './report.ts';
 import { reviewRun } from './review.ts';
 import { readRun } from './runs.ts';
@@ -18,6 +19,8 @@ const USAGE = `Usage:
     --stop-at <hh:mm>          hard limit, in local time
     --rehearsal                label the run and its pull requests as a rehearsal
     --retry-errors             go on with the last run and do its notes that ended in error again
+  castoff recheck <run>        judge the notes of a finished run again, on more versions, in a new run of its own
+    --work-hours, --stop-at and --retry-errors work as they do for castoff run
   castoff status               show each note of the last run and its verdict
   castoff report <run>         write the morning report of a run again, from its night log and its reviews
   castoff review <run>         review the patches of a finished run, or go on with that after a kill
@@ -56,11 +59,16 @@ const COMMANDS: Record<string, Command> = {
         root,
         say,
         ...(notes === undefined ? {} : { notes: readNotesFile(root, notes) }),
-        workHours: positive('--work-hours', workHours),
-        stopAt: stopAt === undefined ? null : nextLocalTime(stopAt, new Date()),
+        ...readLimits(workHours, stopAt),
         rehearsal,
         retryErrors,
       }),
+  },
+  recheck: {
+    options: ['work-hours', 'stop-at', 'retry-errors'],
+    words: 1,
+    run: ({ 'work-hours': workHours = '7', 'stop-at': stopAt, 'retry-errors': retryErrors = false }, [run]) =>
+      recheckRun({ root, say, run: run!, ...readLimits(workHours, stopAt), retryErrors }),
   },
   status: {
     options: [],
@@ -90,6 +98,10 @@ const COMMANDS: Record<string, Command> = {
     },
   },
 };
+
+function readLimits(workHours: string, stopAt: string | undefined): { workHours: number; stopAt: Date | null } {
+  return { workHours: positive('--work-hours', workHours), stopAt: stopAt === undefined ? null : nextLocalTime(stopAt, new Date()) };
+}
 
 function positive(name: string, text: string): number {
   const number = Number(text);

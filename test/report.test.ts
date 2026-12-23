@@ -49,6 +49,21 @@ test('the first line counts every verdict, the errors too, and how many can come
   assert.match(writeReport('x', logOf([], { rehearsal: true })), /^# Rehearsal: 0 notes/);
 });
 
+test('a recheck says first which run it rechecks, and compares the verdicts', () => {
+  const recheck = { run: 'first', leftOut: 5, before: { error: 1, not_reproduced: 2 }, leftOutBefore: { healed: 4, 'no verdict': 1 } };
+  const half = { noteId: 'half', event: 'note_start', result: { repo: 'o/r', path: 'half.js', url: 'https://github.com/a/b/issues/2' } };
+  const lines = logOf([...noteLines('good', 'healed', healed), ...noteLines('b', 'update_first', { updateTo: '32.0.0' }), half], { recheck });
+  const [title, , how, table] = writeReport('second', lines).split('\n\n');
+  assert.equal(title, '# Recheck of `first`: 2 notes got a verdict (0 errors) and 1 workaround can come off');
+  assert.equal(how, 'This run does 3 notes of the run `first` again. 5 notes were left out, and nothing about those has changed.');
+  assert.match(table!, /^\| Verdict \| Before \| Now \| Left out \|\n/);
+  for (const row of ['`healed` | 0 | 1 | 4', '`update_first` | 0 | 1 | 0', '`not_reproduced` | 2 | 0 | 0', '`error` | 1 | 0 | 0', 'no verdict | 0 | 1 | 1']) {
+    assert.ok(table!.includes(`| ${row} |`), row);
+  }
+  // Any other run has neither.
+  assert.doesNotMatch(writeReport('x', logOf([])), /Recheck|Before/);
+});
+
 test('the total of the first line is the total of the table', () => {
   const half = { noteId: 'half', event: 'note_start', result: { repo: 'o/r', path: 'half.js', url: 'https://github.com/a/b/issues/2' } };
   const report = writeReport('x', logOf([...noteLines('good', 'healed', healed), ...noteLines('b', 'error'), ...noteLines('c', 'flaky'), half]));

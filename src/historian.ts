@@ -67,8 +67,8 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
 }
 
 /** At the newest commit of the default branch, or at the given one. */
-export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: AbortSignal, at = 'HEAD'): Promise<Source> {
-  const { sha: commit } = await ghJson<{ sha: string }>(`repos/${note.repo}/commits/${at}`, { signal });
+export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: AbortSignal, known: string | null = null): Promise<Source> {
+  const commit = known ?? (await ghJson<{ sha: string }>(`repos/${note.repo}/commits/HEAD`, { signal })).sha;
   const readFile = (path: string, optional = false) => gh(contentsPath(note.repo, path, commit), { signal, raw: true, optional });
 
   const text = (await readFile(note.path))!;

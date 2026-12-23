@@ -278,7 +278,7 @@ export async function runNote(note: Note, context: CrewContext, saved: SavedProb
       inputStep('note'),
       step('issue', 'historian', async () => {
         const issue = await readIssue(note.url, signal);
-        const source = await readSource(note, signal, saved?.commit ?? 'HEAD');
+        const source = await readSource(note, signal, saved?.commit);
         const { kind, state, stateReason, merged, openedAt, fixedAt } = issue;
         return {
           output: { issue, source, readerPrompt: saved === null ? readerPrompt(note, issue, source) : '' },
@@ -292,7 +292,8 @@ export async function runNote(note: Note, context: CrewContext, saved: SavedProb
         const { versions, extraPackages, currentFrom, decision } = output;
         const { below = [], above = [], ...firstTwo } = versions ?? {};
         const summary = { packageName: reading.packageName, versions: firstTwo, more: { below, above }, extraPackages, currentFrom };
-        const before = saved === null ? {} : { reading: saved.reading };
+        // The log of a recheck has these too, so that it can be rechecked itself.
+        const before = saved === null ? {} : { reading: saved.reading, hadRepair: saved.hadRepair };
         return { output, summary: { ...summary, ...before, decision: decision && { ...decision } } };
       }),
       saved === null

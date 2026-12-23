@@ -93,6 +93,12 @@ test('readSource reads the file and every package.json above it from one commit'
   });
 });
 
+test('readSource at a known commit does not ask for the newest one', async () => {
+  use({ gh: fakeGh({ 'repos/o/r/contents/x.js?ref=known': 'then\n' }) });
+  const note = { id: 'n', repo: 'o/r', path: 'x.js', text: 't', url: 'https://github.com/a/b/issues/1' };
+  assert.deepEqual(await readSource(note, undefined, 'known'), { commit: 'known', text: 'then\n', manifests: [] });
+});
+
 describe('readCurrentVersion', () => {
   const manifests = [
     {

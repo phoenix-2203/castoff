@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describeClock, readClock } from './clock.ts';
 import type { ClockReport, LogLine } from './clock.ts';
+import type { RecheckedRun } from './crew.ts';
 import { asPlainText } from './gatekeeper.ts';
 import { HELPER } from './historian.ts';
 import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
@@ -18,6 +19,8 @@ const VERDICTS: readonly Verdict[] = [
   ...(['not_a_workaround', 'not_fixed_upstream', 'cannot_test', 'error'] as const),
 ];
 const NOT_RUN = "**The project's own tests were not run.**";
+/** As a recheck names the notes that the first run did not finish. */
+const NO_VERDICT = 'no verdict';
 const MAX_REMARKS = 1500;
 const MAX_REPAIR_WORDS = 500;
 
@@ -36,18 +39,20 @@ export function saveReport(root: string, name: string): { file: string; firstLin
 export function writeReport(name: string, lines: readonly LogLine[], reviews: Reviews | null = null): string {
   const stories = readStories(lines);
   const clock = readClock(lines);
-  const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean };
+  const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean; recheck?: RecheckedRun };
   const stop = lines.findLast(({ event }) => event === 'stop')?.result as { reason?: string } | undefined;
   const decided = stories.filter(({ result }) => result !== null).length;
   const errors = withVerdict(stories, 'error').length;
   const healed = withVerdict(stories, 'healed').length;
+  const { recheck } = start;
   const title =
-    `# ${start.rehearsal === true ? 'Rehearsal: ' : ''}${count(decided, 'note', 'notes')} got a verdict ` +
+    `# ${start.rehearsal === true ? 'Rehearsal: ' : ''}${recheck === undefined ? '' : `Recheck of ${code(recheck.run)}: `}${count(decided, 'note', 'notes')} got a verdict ` +
     `(${count(errors, 'error', 'errors')}) and ` +
     `${count(healed, 'workaround', 'workarounds')} can come off`;
   return [
     title,
     `Run ${code(name)}. It ended because: ${stop?.reason === undefined ? 'it was killed, or is still going on' : plain(stop.reason)}.`,
+    ...(recheck === undefined ? [] : compareRuns(recheck, stories)),
     '## What is proven',
     ...(reviews === null ? [] : [countReviews(reviews)]),
     ...proven(stories, reviews),
@@ -64,6 +69,20 @@ export function writeReport(name: string, lines: readonly LogLine[], reviews: Re
     verdictTable(stories),
     '',
   ].join('\n\n');
+}
+
+/** What the first run said about the same notes, next to what this one says. */
+function compareRuns({ run, leftOut, before, leftOutBefore }: RecheckedRun, stories: readonly Story[]): string[] {
+  const now = (verdict: string) => stories.filter(({ result }) => (result?.verdict ?? NO_VERDICT) === verdict).length;
+  const verdicts = [...VERDICTS, NO_VERDICT].map((verdict) => ({ verdict, cells: [before[verdict] ?? 0, now(verdict), leftOutBefore[verdict] ?? 0] }));
+  const rows = verdicts
+    .filter(({ verdict, cells }) => verdict !== NO_VERDICT || cells.some((notes) => notes > 0))
+    .map(({ verdict, cells }) => `| ${verdict === NO_VERDICT ? verdict : code(verdict)} | ${cells.join(' | ')} |`);
+  const total = Object.values(before).reduce((sum, notes) => sum + notes, 0);
+  return [
+    `This run does ${count(total, 'note', 'notes')} of the run ${code(run)} again. ${count(leftOut, 'note was', 'notes were')} left out, and nothing about those has changed.`,
+    ['| Verdict | Before | Now | Left out |', '|---|---|---|---|', ...rows].join('\n'),
+  ];
 }
 
 /** A review looks at the patch. It never changes a verdict. */

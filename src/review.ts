@@ -11,7 +11,7 @@ import { REVIEW_RESULTS, ReviewLog } from './review-log.ts';
 import type { Review, ReviewResult } from './review-log.ts';
 import { createReviewer, parseReview, QUESTION_NAMES, QUESTIONS, reviewerPrompt } from './reviewer.ts';
 import type { Answers, ReviewSubject } from './reviewer.ts';
-import { readRun } from './runs.ts';
+import { isFinished, readRun } from './runs.ts';
 import type { SavedRun } from './runs.ts';
 import { prepareState } from './state.ts';
 import { readStories } from './stories.ts';
@@ -60,11 +60,6 @@ export async function reviewRun(options: ReviewOptions): Promise<void> {
   } finally {
     lock.release();
   }
-}
-
-/** The last process that worked on it came to its own end. */
-function isFinished({ lines }: SavedRun): boolean {
-  return lines.findLast(({ event }) => ['start', 'resume', 'stop'].includes(event))?.event === 'stop';
 }
 
 async function reviewNote(story: Story, run: SavedRun, workDir: string, options: ReviewOptions): Promise<Review> {

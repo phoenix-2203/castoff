@@ -9,6 +9,11 @@ export interface SavedRun {
   lines: LogLine[];
 }
 
+/** Whether the last process that worked on it came to its own end. */
+export function isFinished({ lines }: SavedRun): boolean {
+  return lines.findLast(({ event }) => ['start', 'resume', 'stop'].includes(event))?.event === 'stop';
+}
+
 /** Reads the night log of a run, named by its folder in `runs/`. Nothing outside that folder is read. */
 export function readRun(root: string, name: string): SavedRun {
   const runs = realpathSync(join(root, 'runs'));

@@ -129,6 +129,18 @@ A probe proves something about a package. It says nothing about the patch: the R
 - It takes the crew's lock, so a crew and a review never run at once in the same folder.
 - For a long list, not every use is shown: 15 for each name and 30 of the package. The facts say how many more there are.
 
+## Recheck
+
+`castoff recheck <run>` is a new run, named and logged like any other, that starts from the notes of a finished run. It is for rules that have changed since then, such as more versions or helpers.
+
+- **From the Judge:** notes with a saved probe that ended in `not_reproduced`, `could_not_tell`, `error` or `still_broken`. The probe is used as it is, at the commit and with the current version and extra packages that the first run found. There is no Reader, and no Prover unless a repair is due. A probe that had its one repair, or the try at one, gets no other. The issue and the publish dates are read again.
+- **From the start:** notes that were `cannot_test` only because of an extra package.
+- **Left out:** all others. The start line of the log says which run it came from, how many notes were left out, and the verdicts of both kinds in the first run.
+- A note that becomes `healed` goes on to the Remover and the Gatekeeper as always.
+- After a kill, the same command goes on from the last saved step. `castoff run` does not continue a recheck, and a recheck continues only a recheck of the same run.
+- It only reads the first run, and never writes in its folder. The text of a note comes from the saved state of the first run in `.castoff/`, because the log does not have it.
+- Its report starts by saying which run it rechecks. A table shows for each verdict how many of its notes had it before, how many have it now, and how many of the notes that were left out have it.
+
 ## The strict clock
 
 The aim is 6 hours unattended. The rules do not say whether waiting or a restart counts, so neither does.
