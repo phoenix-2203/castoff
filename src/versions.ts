@@ -33,6 +33,45 @@ export function pickVersions(
   return { old: old.version, current };
 }
 
+export interface VersionPlan extends VersionPick {
+  /** Older than the current version, in the order they are tried. */
+  below: string[];
+  /** Newer than the current version, from low to high. */
+  above: string[];
+}
+
+/** The two versions to probe first, and the ones to go on with when those two do not settle it. */
+export function planVersions(
+  publishedAt: Readonly<Record<string, string>>,
+  { openedAt, fixedAt }: { openedAt: string; fixedAt: string },
+  current: string,
+): VersionPlan {
+  const pick = pickVersions(publishedAt, fixedAt, current);
+  const all = Object.keys(publishedAt).filter(isExactStable).sort(compareVersions);
+  const older = all.filter((version) => compareVersions(version, current) < 0);
+  const newer = all.filter((version) => compareVersions(version, current) > 0);
+  const major = majorOf(current);
+  const openTime = parseDate(openedAt);
+  const below = [
+    older.findLast((version) => parseDate(publishedAt[version]!) < openTime),
+    older.find((version) => majorOf(version) === major),
+    older.findLast((version) => majorOf(version) < major),
+  ].filter((version) => version !== undefined);
+  // They are sorted, so the last one of each major is its highest.
+  const above = [...new Map(newer.map((version) => [majorOf(version), version])).values()];
+  const isNew = (version: string) => version !== pick.old;
+  return { ...pick, below: [...new Set(below)].filter(isNew), above: above.filter(isNew) };
+}
+
+/** Goes by number. Both must be exact and stable. */
+export function compareVersions(a: string, b: string): number {
+  return compare(parseStable(a)!, parseStable(b)!);
+}
+
+function majorOf(version: string): number {
+  return parseStable(version)![0];
+}
+
 export function isExactStable(version: string): boolean {
   return parseStable(version) !== null;
 }

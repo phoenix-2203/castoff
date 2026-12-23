@@ -15,6 +15,7 @@ import { npmError } from './waiting.ts';
 export type LinkedIssue = Pick<IssueFacts, 'kind' | 'state' | 'stateReason' | 'merged'> & {
   title: string;
   body: string;
+  openedAt: string;
   /** When it was closed, or merged for a pull request. Null while it is open. */
   fixedAt: string | null;
 };
@@ -47,6 +48,7 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
     body: string | null;
     state: 'open' | 'closed';
     state_reason: string | null;
+    created_at: string;
     closed_at: string | null;
     pull_request?: { merged_at: string | null };
   }>(`repos/${repo}/issues/${number}`, { signal });
@@ -58,6 +60,7 @@ export async function readIssue(url: string, signal?: AbortSignal): Promise<Link
     merged: mergedAt !== null,
     title: issue.title,
     body: (issue.body ?? '').slice(0, MAX_BODY),
+    openedAt: issue.created_at,
     fixedAt: mergedAt ?? issue.closed_at,
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { highestStable, isRange, pickVersions } from '../src/versions.ts';
+import { highestStable, isRange, pickVersions, planVersions } from '../src/versions.ts';
 
 // Real dates from npm. The fix is the commit that closed jsdom/jsdom#3029.
 const jsdom = {
@@ -51,6 +51,37 @@ describe('old version', () => {
 
   test('throws on a bad fix date', () => {
     assert.throws(() => old(after, 'yesterday'), /not a date: yesterday/);
+  });
+});
+
+describe('the versions to go on with', () => {
+  // One a day, in the order they came out.
+  const releases = (...versions: string[]) =>
+    Object.fromEntries(versions.map((version, i) => [version, new Date(Date.UTC(2026, 0, i + 1)).toISOString()]));
+  /** Opened and closed at noon, after that many releases. */
+  const plan = (published: Record<string, string>, opened: number, closed: number, current: string) => {
+    const noon = (day: number) => new Date(Date.UTC(2026, 0, day, 12)).toISOString();
+    return planVersions(published, { openedAt: noon(opened), fixedAt: noon(closed) }, current);
+  };
+
+  test('below: the one of the opening day, the first of the major, the last of the major before', () => {
+    const published = releases('1.0.0', '1.9.0', '1.10.0', '3.0.0', '3.1.0', '3.2.0', '3.3.0', '3.4.0');
+    assert.deepEqual(plan(published, 5, 7, '3.4.0'), { old: '3.3.0', current: '3.4.0', below: ['3.1.0', '3.0.0', '1.10.0'], above: [] });
+  });
+
+  test('above: the highest of the same major, then of each later one', () => {
+    const published = releases('1.0.0', '1.1.0', '1.2.0', '2.0.0', '4.0.0', '4.10.0', '4.9.0', '5.0.0-rc.1');
+    assert.deepEqual(plan(published, 1, 1, '1.1.0'), { old: '1.0.0', current: '1.1.0', below: [], above: ['1.2.0', '2.0.0', '4.10.0'] });
+  });
+
+  test('a closing day of a newer major gives an old version above the current one, and older ones below it', () => {
+    const published = releases('1.0.0', '1.1.0', '1.2.0', '2.0.0', '2.1.0');
+    assert.deepEqual(plan(published, 4, 4, '1.2.0'), { old: '2.0.0', current: '1.2.0', below: ['1.1.0', '1.0.0'], above: ['2.1.0'] });
+  });
+
+  test('no version is named twice, and none is made up', () => {
+    assert.deepEqual(plan(releases('1.0.0', '2.0.0'), 1, 1, '2.0.0'), { old: '1.0.0', current: '2.0.0', below: [], above: [] });
+    assert.deepEqual(plan(releases('1.0.0'), 1, 1, '1.0.0'), { old: '1.0.0', current: '1.0.0', below: [], above: [] });
   });
 });
 

@@ -23,7 +23,7 @@ const use = (programs: Record<string, string>) => {
 
 describe('readIssue', () => {
   // What the GitHub API said about each of these on 22 Dec 2026.
-  const issue = (fields: object) => ({ title: 'A title', body: 'A body', state: 'closed', state_reason: null, ...fields });
+  const issue = (fields: object) => ({ title: 'A title', body: 'A body', state: 'closed', state_reason: null, created_at: '2020-08-26T08:03:35Z', ...fields });
   const responses = {
     'repos/jsdom/jsdom/issues/3029': issue({ state_reason: 'completed', closed_at: '2026-10-30T04:36:12Z' }),
     'repos/nodejs/node/issues/37737': issue({ state_reason: 'not_planned', closed_at: '2025-03-28T09:55:26Z' }),
@@ -46,6 +46,7 @@ describe('readIssue', () => {
       merged: false,
       title: 'A title',
       body: 'A body',
+      openedAt: '2020-08-26T08:03:35Z',
       fixedAt: '2026-10-30T04:36:12Z',
     });
   });
