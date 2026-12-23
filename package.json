@@ -16,9 +16,11 @@
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@babel/parser": "^8.1.9",
     "@future-agi/omega-core": "^1.9.0"
   },
   "devDependencies": {
+    "@babel/types": "^8.1.8",
     "@types/node": "^22.20.8",
     "typescript": "^7.1.2"
   }
