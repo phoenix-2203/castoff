@@ -6,18 +6,15 @@ if (typeof ts?.createProgram !== 'function') {
 }
 
 // Minimal global types, so that no lib file is needed.
+const emptyGlobals =
+  'Boolean Function CallableFunction NewableFunction IArguments Number Object RegExp String'
+    .split(' ')
+    .map((name) => `interface ${name} {}`)
+    .join('\n');
+
 const source = (body) => `
 interface Array<T> { length: number; [n: number]: T; }
-interface Boolean {}
-interface Function {}
-interface CallableFunction extends Function {}
-interface NewableFunction extends Function {}
-interface IArguments {}
-interface Number {}
-interface Object {}
-interface RegExp {}
-interface String {}
-
+${emptyGlobals}
 type stringType1 = "foo" | "bar";
 type stringType2 = "baz" | "bar";
 interface Temp1 { getValue(name: stringType1): void; }
@@ -28,21 +25,11 @@ ${body}
 // Type-checks one in-memory file and returns its errors.
 function check(body) {
   const fileName = '/input.ts';
-  const text = source(body);
-  const host = {
-    getSourceFile: (name, languageVersion) =>
-      name === fileName ? ts.createSourceFile(name, text, languageVersion, true) : undefined,
-    getDefaultLibFileName: () => '/lib.d.ts',
-    writeFile: () => {},
-    getCurrentDirectory: () => '/',
-    getDirectories: () => [],
-    getCanonicalFileName: (name) => name,
-    useCaseSensitiveFileNames: () => true,
-    getNewLine: () => '\n',
-    fileExists: (name) => name === fileName,
-    readFile: (name) => (name === fileName ? text : undefined),
-  };
-  const program = ts.createProgram([fileName], { noLib: true, noEmit: true, types: [] }, host);
+  const options = { noLib: true, noEmit: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (name, languageVersion) =>
+    name === fileName ? ts.createSourceFile(name, source(body), languageVersion, true) : undefined;
+  const program = ts.createProgram([fileName], options, host);
   const file = program.getSourceFile(fileName);
   if (!file) couldNotTell('the in-memory source file was not loaded');
   return [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)].map(
