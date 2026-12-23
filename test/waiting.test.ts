@@ -82,14 +82,30 @@ describe('NoteClock', () => {
 
   test('aborts after the working time', () => {
     const clock = new NoteClock(1000);
+    clock.start();
     mock.timers.tick(999);
     assert.equal(clock.signal.aborted, false);
     mock.timers.tick(1);
     assert.match(clock.signal.reason.message, /used up its working time/);
   });
 
+  test('adds up several waits, and says that it was waiting', () => {
+    const clock = new NoteClock(1000, 'waiting');
+    for (let i = 0; i < 3; i++) {
+      mock.timers.tick(5000);
+      clock.start();
+      mock.timers.tick(300);
+      clock.stop();
+    }
+    assert.equal(clock.signal.aborted, false);
+    clock.start();
+    mock.timers.tick(100);
+    assert.equal(clock.signal.reason.message, 'the note used up its waiting time');
+  });
+
   test('does not count the time it is stopped', () => {
     const clock = new NoteClock(1000);
+    clock.start();
     mock.timers.tick(600);
     clock.stop();
     mock.timers.tick(100_000);

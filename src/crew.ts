@@ -34,6 +34,7 @@ export interface CrewOptions {
 }
 
 const NOTE_MS = 25 * 60_000;
+const NOTE_WAIT_MS = 90 * 60_000;
 const WAIT_MS = 5 * 60_000;
 const GATE = { pollMs: 10_000, limitMs: 10 * 60_000 };
 const MIN_FREE_BYTES = 4 * 1024 ** 3;
@@ -181,6 +182,7 @@ class Crew {
       log: this.#log,
       waitMs: this.#options.waitMs ?? WAIT_MS,
       noteMs: NOTE_MS,
+      noteWaitMs: NOTE_WAIT_MS,
       gate: GATE,
       rehearsal: this.#options.rehearsal ?? false,
       signal: this.#abort.signal,

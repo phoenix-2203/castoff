@@ -57,6 +57,8 @@ export interface CrewContext {
   waitMs: number;
   /** Working time for one note. Waiting does not count. */
   noteMs: number;
+  /** All the waiting one note may do, for limits and the network together. */
+  noteWaitMs: number;
   /** How often to look for a SonarQube result, and for how long. */
   gate: { pollMs: number; limitMs: number };
   /** Marks the pull requests of a rehearsal. */
@@ -146,17 +148,20 @@ const REMOVER_MS = 10 * 60_000;
 /** Runs one note's workflow, or continues it from the last saved step. */
 export async function runNote(note: Note, context: CrewContext): Promise<NoteResult> {
   const { root, workDir, store, log } = context;
-  const clock = new NoteClock(context.noteMs);
-  const signal = context.signal === undefined ? clock.signal : AbortSignal.any([clock.signal, context.signal]);
+  const workClock = new NoteClock(context.noteMs);
+  const waitClock = new NoteClock(context.noteWaitMs, 'waiting');
+  const signal = AbortSignal.any([workClock.signal, waitClock.signal, ...(context.signal === undefined ? [] : [context.signal])]);
+  workClock.start();
   const probeFile = join(context.runDir, 'probes', note.id, 'probe.mjs');
   const patchFile = join(context.runDir, 'probes', note.id, 'removal.patch');
 
-  /** Does one step of this note. Waiting stops the note's own clock. */
   const onWait = (waits: boolean) => {
-    if (waits) clock.stop();
-    else clock.start();
+    const [running, next] = waits ? [workClock, waitClock] : [waitClock, workClock];
+    running.stop();
+    next.start();
     context.onWait?.(waits);
   };
+  /** Does one step of this note. */
   const workOn = <T>(role: string, action: () => Promise<{ output: T; summary: JsonValue }>): Promise<T> =>
     work({ log, about: { noteId: note.id, role }, waitMs: context.waitMs, signal, onWait }, action);
 
@@ -348,7 +353,8 @@ export async function runNote(note: Note, context: CrewContext): Promise<NoteRes
   } catch (error) {
     return failure(errorText(error));
   } finally {
-    clock.stop();
+    workClock.stop();
+    waitClock.stop();
   }
 }
 

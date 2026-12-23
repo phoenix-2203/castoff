@@ -41,19 +41,23 @@ function errorFor(what: string, text: string, isLimit: boolean): Error {
   return new Error(`${what}: ${text}`);
 }
 
-/** Counts only working time, so that waiting for a limit or the network never uses up a note's time. */
+/**
+ * Counts the time between start and stop, and aborts when that is used up. A note has one for its working time and one
+ * for its waiting time, so that neither uses up the other.
+ */
 export class NoteClock {
   readonly #controller = new AbortController();
+  readonly #kind: 'working' | 'waiting';
   #leftMs: number;
   #startedAt = 0;
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(limitMs: number) {
+  constructor(limitMs: number, kind: 'working' | 'waiting' = 'working') {
     this.#leftMs = limitMs;
-    this.start();
+    this.#kind = kind;
   }
 
-  /** Aborts when the working time is used up. */
+  /** Aborts when the time is used up. */
   get signal(): AbortSignal {
     return this.#controller.signal;
   }
@@ -62,7 +66,7 @@ export class NoteClock {
     if (this.#timer !== undefined) return;
     this.#startedAt = Date.now();
     this.#timer = setTimeout(
-      () => this.#controller.abort(new Error('the note used up its working time')),
+      () => this.#controller.abort(new Error(`the note used up its ${this.#kind} time`)),
       this.#leftMs,
     );
   }

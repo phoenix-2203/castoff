@@ -32,6 +32,8 @@ export interface FakeWorldOptions {
   peerConflict?: boolean;
   /** Fake Tirion fails its first call with this message. */
   tirionFailsOnce?: string;
+  /** Fake Tirion fails every call with this message. */
+  tirionAlwaysFails?: string;
 }
 
 /** Shows the bug of the fake package. */
@@ -77,6 +79,11 @@ export function createFakeWorld(dir: string, options: FakeWorldOptions = {}): Fa
   const tirion = `${track}
     const args = process.argv.slice(2);
     const prompt = fs.readFileSync(0, 'utf8');
+    const alwaysFails = ${JSON.stringify(options.tirionAlwaysFails ?? null)};
+    if (alwaysFails !== null) {
+      console.log(JSON.stringify({ error: alwaysFails }));
+      process.exit(1);
+    }
     const failure = ${JSON.stringify(options.tirionFailsOnce ?? null)};
     const failed = ${JSON.stringify(join(dir, 'failed-once'))};
     if (failure !== null && !fs.existsSync(failed)) {

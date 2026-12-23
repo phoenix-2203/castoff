@@ -31,6 +31,7 @@ beforeEach(async () => {
     log: NightLog.start(join(temp, 'runs')),
     waitMs: 10,
     noteMs: 60_000,
+    noteWaitMs: 60_000,
     gate: { pollMs: 5, limitMs: 30 },
   };
   mkdirSync(join(temp, 'world'));
@@ -290,6 +291,17 @@ test('a usage limit is waited for and never fails the note', async () => {
     ['n', 'reader', 'usage or rate limit'],
     ['n', 'reader', 'usage or rate limit'],
   ]);
+});
+
+test('a note that waits too long in all is an error, and its last wait is closed in the log', async () => {
+  Object.assign(context, { waitMs: 200, noteWaitMs: 500 });
+  const result = await runIn({ tirionAlwaysFails: 'You have hit your usage limit' });
+  assert.equal(result.verdict, 'error');
+  assert.match(result.reason, /the note used up its waiting time/);
+  assert.deepEqual(await savedResult(context.store, 'n'), result);
+  const names = events().map(({ event }) => event);
+  assert.equal(names.filter((name) => name === 'wait').length, 3);
+  assert.deepEqual(names.slice(-2), ['wait_end', 'step_failed']);
 });
 
 test('a request that needs a person is refused and logged', async () => {
