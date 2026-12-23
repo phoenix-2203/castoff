@@ -1,0 +1,40 @@
+diff --git a/src/parser/cssNodes.ts b/src/parser/cssNodes.ts
+index a8979a6..6bf06c5 100644
+--- a/src/parser/cssNodes.ts
++++ b/src/parser/cssNodes.ts
+@@ -422,8 +422,6 @@ export interface NodeConstructor<T> {
+ }
+ 
+ export class Nodelist extends Node {
+-	private _nodeList!: void; // workaround for https://github.com/Microsoft/TypeScript/issues/12083
+-
+ 	constructor(parent: Node, index: number = -1) {
+ 		super(-1, -1);
+ 		this.attachTo(parent, index);
+@@ -547,8 +545,6 @@ export class RuleSet extends BodyDeclaration {
+ 
+ export class Selector extends Node {
+ 
+-	private _selector!: void; // workaround for https://github.com/Microsoft/TypeScript/issues/12083
+-
+ 	constructor(offset: number, length: number) {
+ 		super(offset, length);
+ 	}
+@@ -561,8 +557,6 @@ export class Selector extends Node {
+ 
+ export class SimpleSelector extends Node {
+ 
+-	private _simpleSelector!: void; // workaround for https://github.com/Microsoft/TypeScript/issues/12083
+-
+ 	constructor(offset: number, length: number) {
+ 		super(offset, length);
+ 	}
+@@ -1392,8 +1386,6 @@ export class PageBoxMarginBox extends BodyDeclaration {
+ 
+ export class Expression extends Node {
+ 
+-	private _expression!: void; // workaround for https://github.com/Microsoft/TypeScript/issues/12083
+-
+ 	constructor(offset: number, length: number) {
+ 		super(offset, length);
+ 	}
