@@ -178,15 +178,43 @@ describe('castoff recheck', () => {
     assert.equal(runs().length, all + 1);
   });
 
+  test('with --notes it does only those, in the order of the run, and names the ones it cannot do', async () => {
+    const first = await firstRun(['one', 'two', 'three', 'four'], { published: NOT_YET, broken: [] });
+    // The third note was healed as far as the log says, so a recheck cannot do it again.
+    const lines = logOf(first).map((line) => (line.noteId === 'three' && line.event === 'verdict' ? { ...line, result: { ...Object(line.result), verdict: 'healed' } } : line));
+    writeFileSync(join(root, 'runs', first, 'night.jsonl'), lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
+    const before = snapshot(join(root, 'runs', first));
+    await enter({ published: WITH_BUG, broken: ['1.0.0'] });
+    writeFileSync(join(root, 'some.json'), JSON.stringify(['elsewhere', 'three', 'two', 'one'].map((id) => world.note(id))));
+
+    const output = await castoff('recheck', first, '--notes', 'some.json');
+    assert.match(output, /^left out, not in that run: elsewhere\nleft out, a recheck cannot do them again: three\nrecheck of \S+: notes done again: 2, left out: 2\n/);
+    assert.match(output, /one: started\none: healed[\s\S]*two: started\ntwo: healed/);
+    assert.doesNotMatch(output, /(?:three|four|elsewhere): started/);
+    const second = runs()[1]!;
+    assert.deepEqual((logOf(second)[0]!.result as { recheck: object }).recheck, {
+      ...{ run: first, leftOut: 2, before: { not_reproduced: 2 }, leftOutBefore: { healed: 1, not_reproduced: 1 } },
+      ...{ notInRun: ['elsewhere'], cannotDoAgain: ['three'] },
+    });
+    assert.match(reportOf(second), /This run does 2 notes of the run `\S+` again\. 2 notes were left out/);
+    assert.deepEqual(snapshot(join(root, 'runs', first)), before);
+  });
+
   test('says what is wrong with a run that cannot be rechecked', async () => {
     const first = await firstRun(['one'], {});
-    const refused = async (run: string) => {
-      const { code, output } = await start('recheck', run).finished;
+    const refused = async (...args: string[]) => {
+      const { code, output } = await start('recheck', ...args).finished;
       assert.equal(code, 1);
       return output;
     };
     assert.match(await refused(first), /no note of the run \S+ can be done again/);
     assert.match(await refused('../runs'), /not a run in the runs folder/);
+    // The same checks as for castoff run --notes.
+    assert.match(await refused(first, '--notes', 'notes.json'), /cannot do them again: one\nno note of the run \S+ can be done again/);
+    writeFileSync(join(root, 'bad.json'), '[{}]');
+    assert.match(await refused(first, '--notes', 'bad.json'), /note 1 has a bad id/);
+    cpSync(join(root, 'notes.json'), join(temp, 'outside.json'));
+    assert.match(await refused(first, '--notes', '../outside.json'), /must be inside the project folder/);
     cpSync(join(root, 'runs', first), join(root, 'runs/killed'), { recursive: true });
     appendFileSync(join(root, 'runs/killed/night.jsonl'), `${JSON.stringify({ time: day('12-24'), noteId: null, role: null, event: 'resume', result: null })}\n`);
     assert.match(await refused('killed'), /the run killed is not finished/);

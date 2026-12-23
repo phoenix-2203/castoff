@@ -20,6 +20,7 @@ const USAGE = `Usage:
     --rehearsal                label the run and its pull requests as a rehearsal
     --retry-errors             go on with the last run and do its notes that ended in error again
   castoff recheck <run>        judge the notes of a finished run again, on more versions, in a new run of its own
+    --notes <file>             only the notes of that run whose id is in this file
     --work-hours, --stop-at and --retry-errors work as they do for castoff run
   castoff status               show each note of the last run and its verdict
   castoff report <run>         write the morning report of a run again, from its night log and its reviews
@@ -65,10 +66,17 @@ const COMMANDS: Record<string, Command> = {
       }),
   },
   recheck: {
-    options: ['work-hours', 'stop-at', 'retry-errors'],
+    options: ['notes', 'work-hours', 'stop-at', 'retry-errors'],
     words: 1,
-    run: ({ 'work-hours': workHours = '7', 'stop-at': stopAt, 'retry-errors': retryErrors = false }, [run]) =>
-      recheckRun({ root, say, run: run!, ...readLimits(workHours, stopAt), retryErrors }),
+    run: ({ notes, 'work-hours': workHours = '7', 'stop-at': stopAt, 'retry-errors': retryErrors = false }, [run]) =>
+      recheckRun({
+        root,
+        say,
+        run: run!,
+        ...(notes === undefined ? {} : { only: readNotesFile(root, notes).map(({ id }) => id) }),
+        ...readLimits(workHours, stopAt),
+        retryErrors,
+      }),
   },
   status: {
     options: [],

@@ -19,9 +19,11 @@ export interface Night {
   stopAt: string | null;
   /** The run that this one rechecks. Null for any other, and absent in state from before it existed. */
   recheck?: string | null;
+  /** The ids of the notes of a recheck that does only some. Null or absent for any other run. */
+  only?: string[] | null;
 }
 
-export interface NightOptions extends Pick<Night, 'rehearsal' | 'stopAt' | 'recheck'> {
+export interface NightOptions extends Pick<Night, 'rehearsal' | 'stopAt' | 'recheck' | 'only'> {
   /** Goes on with the last run even when it was not killed. */
   reopen: boolean;
   /** For the start line of the log. */
@@ -30,13 +32,13 @@ export interface NightOptions extends Pick<Night, 'rehearsal' | 'stopAt' | 'rech
 
 /**
  * Starts a new run, or continues the last one when that was killed. A rehearsal only continues a rehearsal,
- * a recheck only a recheck of the same run, and a real run only a real run.
+ * a recheck only a recheck of the same notes of the same run, and a real run only a real run.
  */
 export function openNight(root: string, options: NightOptions): { log: NightLog; night: Night; continued: boolean } {
-  const { rehearsal, stopAt, reopen, details, recheck = null } = options;
+  const { rehearsal, stopAt, reopen, details, recheck = null, only = null } = options;
   const last = readNight(root);
-  const isSameKind = last !== null && last.rehearsal === rehearsal && (last.recheck ?? null) === recheck;
-  if (isSameKind && (reopen || !last.stopped) && existsSync(last.log)) {
+  const kindOf = (night: Pick<Night, 'rehearsal' | 'recheck' | 'only'>) => JSON.stringify([night.rehearsal, night.recheck ?? null, night.only ?? null]);
+  if (last !== null && kindOf(last) === kindOf(options) && (reopen || !last.stopped) && existsSync(last.log)) {
     // Starting a killed run again must not move the hard limit it had.
     const night = { ...last, stopped: false, stopAt: last.stopped ? stopAt : (last.stopAt ?? stopAt) };
     saveNight(root, night);
@@ -44,7 +46,7 @@ export function openNight(root: string, options: NightOptions): { log: NightLog;
   }
   const label = rehearsal ? 'rehearsal-' : '';
   const log = NightLog.start(join(root, 'runs'), { label, result: { ...details, rehearsal, stopAt } });
-  const night = { log: log.file, stopped: false, rehearsal, stopAt, recheck };
+  const night = { log: log.file, stopped: false, rehearsal, stopAt, recheck, only };
   saveNight(root, night);
   return { log, night, continued: false };
 }

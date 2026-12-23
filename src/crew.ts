@@ -39,6 +39,8 @@ export interface Recheck {
   from: RecheckedRun;
   /** What the first run has of a note, by its id. A note without it is done from the start. */
   saved: ReadonlyMap<string, SavedProbe>;
+  /** The ids of `notes` when only some notes were asked for, else null. */
+  only: string[] | null;
 }
 
 /** Verdict to the number of notes that have it. */
@@ -51,6 +53,10 @@ export interface RecheckedRun {
   /** The verdicts that run gave to the notes that are done again, and to the ones left out. */
   before: VerdictCounts;
   leftOutBefore: VerdictCounts;
+  /** Ids that were asked for but are not in that run. Absent when no notes were named. */
+  notInRun?: string[];
+  /** Ids that were asked for and are in that run, but that a recheck cannot do again. Part of `leftOut`. */
+  cannotDoAgain?: string[];
 }
 
 export const NOTE_MS = 25 * 60_000;
@@ -74,6 +80,7 @@ export async function runCrew(options: CrewOptions): Promise<void> {
       stopAt: stopAt?.toISOString() ?? null,
       reopen: retryErrors,
       recheck: recheck?.from.run ?? null,
+      only: recheck?.only ?? null,
       details: recheck === undefined ? details : { ...details, recheck: recheck.from },
     });
     say(`log: ${relative(root, log.file)}`);

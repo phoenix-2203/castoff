@@ -137,7 +137,8 @@ A probe proves something about a package. It says nothing about the patch: the R
 - **From the start:** notes that were `cannot_test` only because of an extra package.
 - **Left out:** all others. The start line of the log says which run it came from, how many notes were left out, and the verdicts of both kinds in the first run.
 - A note that becomes `healed` goes on to the Remover and the Gatekeeper as always.
-- After a kill, the same command goes on from the last saved step. `castoff run` does not continue a recheck, and a recheck continues only a recheck of the same run.
+- `--notes <file>` does only the notes of that run whose id is in the file, in the order of the run. The file has the same form and the same checks as for `castoff run`. The other notes of the run count as left out. An id that is not in the run, or that a recheck cannot do again, is named on the screen and in the start line of the log.
+- After a kill, the same command goes on from the last saved step. `castoff run` does not continue a recheck, and a recheck continues only a recheck of the same notes of the same run.
 - It only reads the first run, and never writes in its folder. The text of a note comes from the saved state of the first run in `.castoff/`, because the log does not have it.
 - Its report starts by saying which run it rechecks. A table shows for each verdict how many of its notes had it before, how many have it now, and how many of the notes that were left out have it.
 
