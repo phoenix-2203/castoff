@@ -1,4 +1,5 @@
 import { LineFile } from './line-file.ts';
+import type { ReadReview } from './review-log.ts';
 import type { TryReport, TryResult } from './try-report.ts';
 
 /** One line of `tries.jsonl`. */
@@ -15,6 +16,17 @@ export interface Try {
   /** The commit of our own repo that the patch was read at. */
   ours: string | null;
   report: TryReport | null;
+}
+
+/** A patch is only ready when the Reviewer says so and the try did not fail. Without a try it can still be ready. */
+export function applyTries(reviews: ReadonlyMap<string, ReadReview>, tries: ReadonlyMap<string, Try> | null): Map<string, ReadReview> {
+  const reason = 'The patch was tried in the project, and something new went wrong';
+  return new Map(
+    [...reviews].map(([id, review]) => {
+      const isStopped = review.result === 'ready_to_propose' && tries?.get(id)?.result === 'failed';
+      return [id, isStopped ? { ...review, result: 'needs_a_person', reasons: [reason] } : review];
+    }),
+  );
 }
 
 /** The tries of one run, in a file of its own beside the night log. */

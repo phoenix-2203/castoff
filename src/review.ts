@@ -17,6 +17,7 @@ import { prepareState } from './state.ts';
 import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
 import { askTirion } from './tirion.ts';
+import { applyTries, TryLog } from './try-log.ts';
 import { NoteClocks } from './waiting.ts';
 import { errorText, oneLine, sayWaits, work } from './work.ts';
 
@@ -55,7 +56,8 @@ export async function reviewRun(options: ReviewOptions): Promise<void> {
       say(`${story.id}: started`);
       log.add(await reviewNote(story, run, workDir, options));
     }
-    for (const line of describeReviews([...(log.read()?.values() ?? [])])) say(line);
+    const reviews = applyTries(log.read() ?? new Map(), new TryLog(run.dir).read());
+    for (const line of describeReviews([...reviews.values()])) say(line);
   } finally {
     lock.release();
   }

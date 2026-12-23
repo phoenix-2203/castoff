@@ -10,6 +10,9 @@ import type { ReadReview } from './review-log.ts';
 import { readRun } from './runs.ts';
 import { readStories } from './stories.ts';
 import type { Story } from './stories.ts';
+import { applyTries, TryLog } from './try-log.ts';
+import type { Try } from './try-log.ts';
+import { describeRan, ranTests, TRY_RESULTS } from './try-report.ts';
 import { describeExitCodes, readAnswer } from './verdict.ts';
 import type { Verdict } from './verdict.ts';
 import type { NoteResult } from './workflow.ts';
@@ -25,18 +28,20 @@ const MAX_REMARKS = 1500;
 const MAX_REPAIR_WORDS = 500;
 
 type Reviews = ReadonlyMap<string, ReadReview>;
+type Tries = ReadonlyMap<string, Try>;
 
-/** Writes `morning.md` in the folder of a run, from its night log and its reviews. Returns the file and its first line. */
+/** Writes `morning.md` in the folder of a run, from its night log, its reviews and its tries. Returns the file and its first line. */
 export function saveReport(root: string, name: string): { file: string; firstLine: string } {
   const run = readRun(root, name);
-  const report = writeReport(run.name, run.lines, new ReviewLog(run.dir).read());
+  const report = writeReport(run.name, run.lines, new ReviewLog(run.dir).read(), new TryLog(run.dir).read());
   const file = join(run.dir, 'morning.md');
   writeFileSync(file, report);
   return { file, firstLine: report.split('\n')[0]! };
 }
 
-/** The morning report. Every number in it is counted from the log, or from the reviews when there are any. */
-export function writeReport(name: string, lines: readonly LogLine[], reviews: Reviews | null = null): string {
+/** The morning report. Every number in it is counted from the log, or from the reviews and the tries when there are any. */
+export function writeReport(name: string, lines: readonly LogLine[], saved: Reviews | null = null, tries: Tries | null = null): string {
+  const reviews = saved === null ? null : applyTries(saved, tries);
   const stories = readStories(lines);
   const clock = readClock(lines);
   const start = (lines.find(({ event }) => event === 'start')?.result ?? {}) as { rehearsal?: boolean; recheck?: RecheckedRun };
@@ -54,14 +59,15 @@ export function writeReport(name: string, lines: readonly LogLine[], reviews: Re
     `Run ${code(name)}. It ended because: ${stop?.reason === undefined ? 'it was killed, or is still going on' : plain(stop.reason)}.`,
     ...(recheck === undefined ? [] : compareRuns(recheck, stories)),
     '## What is proven',
-    ...(reviews === null ? [] : [countReviews(reviews), `A review is made by a model and can be wrong. ${NOT_RUN}`]),
-    ...proven(stories, reviews),
+    ...(reviews === null ? [] : [countReviews(reviews), `A review is made by a model and can be wrong.${describeTestRuns(stories, tries)}`]),
+    ...(tries === null ? [] : [countTries(tries)]),
+    ...proven(stories, reviews, tries),
     '## What needs you',
-    ...needsYou(stories),
+    ...needsYou(stories, tries),
     '## What went wrong',
     ...wentWrong(stories, lines, clock),
     '## What was not tested',
-    ...notTested(stories),
+    ...notTested(stories, tries),
     '## The clock',
     list(describeClock(clock)),
     '## Verdicts',
@@ -101,7 +107,43 @@ function describeReview(review: ReadReview | undefined): string[] {
   ];
 }
 
-function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
+function patched(stories: readonly Story[]): Story[] {
+  return withVerdict(stories, 'healed').filter(({ result }) => result!.patch !== null);
+}
+
+/** The patches for which tests of their project ran, on GitHub. */
+function withTests(stories: readonly Story[], tries: Tries | null): Story[] {
+  return patched(stories).filter(({ id }) => ranTests(tries?.get(id)?.report ?? null));
+}
+
+/** Goes after a sentence. Says for which patches the project's own tests were not run, and nothing when they all were. */
+function describeTestRuns(stories: readonly Story[], tries: Tries | null): string {
+  const [all, ran] = [patched(stories).length, withTests(stories, tries).length];
+  if (ran === 0) return ` ${NOT_RUN}`;
+  return ran === all ? '' : ` The project's own tests were run for ${ran} of ${count(all, 'patch', 'patches')}.`;
+}
+
+function countTries(tries: Tries): string {
+  const all = [...tries.values()];
+  const counts = TRY_RESULTS.map((result) => `${code(result)} ${all.filter((one) => one.result === result).length}`);
+  return `Tries of the patches in their projects: ${counts.join(', ')}.`;
+}
+
+function describeTry(one: Try | undefined): string {
+  if (one === undefined) return 'Try in the project: none yet. Nothing was run in the project';
+  const { result, reasons, job, report } = one;
+  const checks = report?.checks ?? [];
+  const ran = describeRan(checks);
+  const notRun = checks.filter(({ status }) => status === 'not_run' || status === 'undecided');
+  const rest =
+    ran.length === 0
+      ? ['So nothing was run in the project that says anything about this patch']
+      : notRun.map(({ what, status, why }) => `${status === 'not_run' ? 'Not run' : 'Undecided'}: ${what}: ${why ?? 'no reason was given'}`);
+  const details = [...reasons, ...ran.map((what) => `Ran without and with the patch: ${what}`), ...rest];
+  return [`Try in the project: ${code(result)}${job === null ? '' : `, on GitHub: ${job}`}`, ...details.map((detail) => `  - ${plain(detail)}`)].join('\n');
+}
+
+function proven(stories: readonly Story[], reviews: Reviews | null, tries: Tries | null): string[] {
   const healed = withVerdict(stories, 'healed');
   const broken = withVerdict(stories, 'still_broken');
   const parts = healed.map((story) => {
@@ -111,7 +153,8 @@ function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
       `The bug is in ${describeVersion(story, 'old')}, and gone in ${describeVersion(story, 'current')}. Three runs each${describeRepair(story)}`,
       ...describeExtras(story),
       `Pull request: ${gate?.url ?? 'none'}, ${plain(gate?.says ?? 'none was opened')}`,
-      patch === null ? `No patch. ${NOT_RUN}` : `Patch: ${code(patch)}. ${NOT_RUN}`,
+      `${patch === null ? 'No patch.' : `Patch: ${code(patch)}.`}${ranTests(tries?.get(story.id)?.report ?? null) ? '' : ` ${NOT_RUN}`}`,
+      ...(patch === null || tries === null ? [] : [describeTry(tries.get(story.id))]),
       ...(patch === null || reviews === null ? [] : describeReview(reviews.get(story.id))),
     ];
     const said = remarks === null ? '' : `\n\nWhat the Remover said about the patch, unchecked:\n\n${asPlainText(remarks.slice(0, MAX_REMARKS))}`;
@@ -125,7 +168,8 @@ function proven(stories: readonly Story[], reviews: Reviews | null): string[] {
   return parts;
 }
 
-function needsYou(stories: readonly Story[]): string[] {
+function needsYou(stories: readonly Story[], tries: Tries | null): string[] {
+  const untested = patched(stories).length - withTests(stories, tries).length;
   const healed = withVerdict(stories, 'healed');
   const isOpen = ({ gate }: NoteResult) => gate !== null && !gate.merged && gate.pull !== null;
   const items = [
@@ -149,8 +193,14 @@ function needsYou(stories: readonly Story[]): string[] {
         `${describeTried(story)}${describeRepair(story)}`,
     ),
     ...withVerdict(stories, 'flaky').map((story) => `${describePlace(story)}. The runs disagree: ${plain(story.result!.reason)}${describeRepair(story)}`),
-    ...(healed.some(({ result }) => result!.patch !== null)
-      ? ["Before you use a patch, run the project's own tests. The probes are about the packages, not about the patches"]
+    ...patched(stories)
+      .filter(({ id }) => tries?.get(id)?.result === 'failed')
+      .map(({ id }) => `Look at the patch for ${code(id)}: something new went wrong when it was tried in its project`),
+    ...(untested > 0
+      ? [
+          `Before you use a patch${untested === patched(stories).length ? '' : ' whose tests were not run'}, run the project's own tests. ` +
+            'The probes are about the packages, not about the patches',
+        ]
       : []),
   ];
   return [items.length === 0 ? 'Nothing.' : list(items)];
@@ -175,10 +225,15 @@ function wentWrong(stories: readonly Story[], lines: readonly LogLine[], clock: 
   return [items.length === 0 ? 'Nothing.' : list(items)];
 }
 
-function notTested(stories: readonly Story[]): string[] {
+function notTested(stories: readonly Story[], tries: Tries | null): string[] {
+  const ran = withTests(stories, tries).length;
   const because = (verdict: Verdict) =>
     withVerdict(stories, verdict).map((story) => `${describePlace(story)}. ${plain(story.result!.reason)}${describeRepair(story)}`);
-  const parts = ["No project's own test suite was run, for any note."];
+  const parts = [
+    ran === 0
+      ? "No project's own test suite was run, for any note."
+      : `Tests of the project were run for ${count(ran, 'patch', 'patches')}, on GitHub, and only the ones named under each. No project's own test suite was run for any other note.`,
+  ];
   const add = (title: string, items: string[]) => {
     if (items.length > 0) parts.push(`### ${title}`, list(items));
   };

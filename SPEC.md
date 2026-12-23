@@ -71,7 +71,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 | Gatekeeper | code | Opens a pull request in **this** repo with the probe and patch. Merges only after the SonarQube Cloud check and every GitHub check pass on that exact commit. A missing or old result is never a pass |
 | Reviewer | agent | After the run, with `castoff review`: answers four questions about each patch. Code gives the result |
 | Tester | code | After the run, with `castoff try`: tries each patch in its project, on a machine that GitHub throws away |
-| Reporter | code | Writes the morning report. Beside every patch it says that the project's own tests were not run, and beside every version where it was read from |
+| Reporter | code | Writes the morning report. Beside every patch it says what was run in its project, or that the project's own tests were not run, and beside every version where it was read from |
 
 - The Reader and the Reviewer are Omega agents. Their model is a small custom Omega `ModelProvider` that calls headless Tirion in ask mode.
 - Every file change is made by headless Tirion (`tirion --prompt`), started by Omega's subagent runner.
@@ -99,7 +99,7 @@ One Omega workflow per note. Outer queue, one note at a time.
 
 ## Morning report
 
-`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result, the reasons and what is worth checking under each `Can come off`.
+`runs/<start time>/morning.md`. The first line says how many notes got a verdict, how many of them are errors, and how many workarounds can come off. Its total is the total of the table of verdicts. Then: what is proven, what needs you, what went wrong, what was not tested, and the numbers of the clock. `update_first` is under what needs you, and `still_broken` lists the versions that were tried. Every number is counted from the night log, so `castoff report <run>` can write it again from the log alone. When the run has reviews, the report also gives a count of each result, and the result, the reasons and what is worth checking under each `Can come off`. When it has tries, the report also gives a count of each result, and under each patch the result, what ran, and what did not run and why. The sentence that the project's own tests were not run stays only where that is still true.
 
 ## Reviews of the patches
 
@@ -127,7 +127,8 @@ A probe proves something about a package. It says nothing about the patch: the R
 
 - The third answer, about uses that the probe did not test, never changes the result. A probe is small on purpose, so nearly every project does more than it tests. When it is yes or cannot tell, the report shows it under "Worth checking".
 - The result is worked out from the saved facts and answers each time a review is read. So when this rule changes, the reviews that exist count by the new one, without asking the model again and without a change to their file.
-- The report says that a review is made by a model and can be wrong, and that the project's own tests were not run.
+- A patch whose try `failed` is never `ready_to_propose`: it becomes `needs_a_person`. Without a try, or with `could_not_try`, it can still be ready, and the report says that nothing was run in the project. A try that passed does not make up for a reason of the Reviewer.
+- The report says that a review is made by a model and can be wrong, and that the project's own tests were not run, or for how many patches they were.
 - Each review is one line in `runs/<start time>/review.jsonl`, on the disk before the next one starts. After a kill, the same command goes on with the notes that have no line. The night log is never written to.
 - Limits, the network, the time for one note and a full disk work as they do in the crew. Waits are told on the screen. A note that runs out of time is `could_not_review`.
 - It takes the crew's lock, so a crew and a review never run at once in the same folder.

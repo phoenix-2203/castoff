@@ -7,6 +7,9 @@ import type { LogLine } from '../src/clock.ts';
 import { saveReport, writeReport } from '../src/report.ts';
 import { ReviewLog } from '../src/review-log.ts';
 import type { ReadReview, ReviewResult } from '../src/review-log.ts';
+import { applyTries, TryLog } from '../src/try-log.ts';
+import type { Try } from '../src/try-log.ts';
+import type { CheckReport, TryResult } from '../src/try-report.ts';
 import { madeUpNight } from './made-up-night.ts';
 
 /** A log with these events, a minute apart. */
@@ -239,6 +242,80 @@ describe('reviews', () => {
     assert.doesNotMatch(about('bare'), /Review of the patch/);
   });
 
+  const COUNTS = { before: { passed: 3, failed: 0, skipped: 1 }, after: { passed: 4, failed: 0, skipped: 0 } };
+  const check: CheckReport = { kind: 'tests', what: 'the tests in a.test.ts, with jest', status: 'passed', why: null, problems: [], problemCount: 0, counts: COUNTS };
+  const lint: CheckReport = { ...check, kind: 'lint', what: 'ESLint on a.js', status: 'not_run', why: 'ESLint <ignores> the file', counts: null };
+  const tryOf = (noteId: string, result: TryResult, reasons: string[], checks: CheckReport[] | null): Try => {
+    const inputs = { key: 'k', repo: 'o/r', commit: 'c', note: noteId, ours: 'd' };
+    const report = checks === null ? null : { ...inputs, problem: null, node: null, installedWith: null, checks };
+    return { time: '2026-12-23T10:00:00.000Z', noteId, result, reasons, job: checks === null ? null : 'https://github.com/x', commit: null, ours: null, report };
+  };
+  const byId = <T extends { noteId: string }>(all: T[]) => new Map(all.map((one) => [one.noteId, one]));
+
+  test('the try is under each patch, with a count of each result and what ran', () => {
+    const tries = byId([
+      tryOf('fine', 'passed', [], [check, lint]),
+      tryOf('risky', 'failed', ['the tests: "it <works>" fails'], [{ ...check, status: 'failed', problems: ['x'], problemCount: 1 }]),
+      tryOf('gone', 'could_not_try', ['the install with npm failed'], null),
+    ]);
+    const report = writeReport('x', lines, null, tries);
+    const proven = section(report, 'What is proven');
+    assert.match(proven, /^\nTries of the patches in their projects: `passed` 1, `failed` 1, `could_not_try` 1\.\n/);
+    const about = (id: string) => proven.split(`### Can come off: \`${id}\``)[1]!.split('###')[0]!;
+    const fine = about('fine');
+    assert.match(fine, /- Patch: `[^`]+`\.\n- Try in the project: `passed`, on GitHub: https:\/\/github\.com\/x\n {2}- Ran without and with the patch: the tests in /);
+    assert.ok(fine.includes('(before: 3 passed, 0 failed, 1 skipped. With the patch: 4 passed, 0 failed, 0 skipped)\n'));
+    assert.ok(fine.includes(String.raw`  - Not run: ESLint on a.js: ESLint \<ignores\> the file`));
+    assert.match(about('risky'), /- Try in the project: `failed`, on GitHub: \S+\n {2}- the tests: "it \\<works\\>" fails\n {2}- Ran without/);
+    assert.match(about('gone'), /- Try in the project: `could_not_try`\n {2}- the install with npm failed\n {2}- So nothing was run in the project that says anything about this patch\n/);
+    assert.match(about('new'), /- Try in the project: none yet\. Nothing was run in the project\n/);
+    // That sentence stays only where it is still true.
+    const notRun = ['fine', 'risky', 'gone', 'new', 'bare'].filter((id) => /The project's own tests were not run/.test(about(id)));
+    assert.deepEqual(notRun, ['gone', 'new', 'bare']);
+    assert.match(section(report, 'What was not tested'), /Tests of the project were run for 2 patches, on GitHub/);
+    assert.match(section(report, 'What needs you'), /Look at the patch for `risky`: something new went wrong/);
+    assert.match(section(report, 'What needs you'), /Before you use a patch whose tests were not run, run the project's own tests/);
+  });
+
+  test('when only ESLint ran, the tests were still not run', () => {
+    const tries = byId([tryOf('good', 'passed', [], [{ ...lint, status: 'passed', why: null }])]);
+    const report = writeReport('x', logOf(noteLines('good', 'healed', healed)), null, tries);
+    assert.match(report, /- Patch: `[^`]+`\. \*\*The project's own tests were not run\.\*\*\n- Try in the project: `passed`/);
+    assert.match(report, /No project's own test suite was run, for any note/);
+  });
+
+  test('a check that is undecided does not hide what did run', () => {
+    const types: CheckReport = { ...lint, kind: 'types', what: 'the type check', status: 'undecided', why: 'the results differ' };
+    const tries = byId([tryOf('good', 'could_not_try', ['the type check: the results differ'], [check, types])]);
+    const report = writeReport('x', logOf(noteLines('good', 'healed', healed)), null, tries);
+    assert.match(report, /- Ran without and with the patch: the tests in .*\n {2}- Undecided: the type check: the results differ\n/);
+    assert.doesNotMatch(report, /nothing was run in the project/);
+  });
+
+  test('a patch is ready only when the Reviewer says so and the try did not fail', () => {
+    const reviews = byId(['fine', 'risky', 'gone', 'new'].map((id) => reviewOf(id, 'ready_to_propose', [])));
+    const tries = byId([tryOf('fine', 'passed', [], [check]), tryOf('risky', 'failed', ['x'], [check]), tryOf('gone', 'could_not_try', ['y'], null)]);
+    const results = [...applyTries(reviews, tries).values()].map(({ result }) => result);
+    assert.deepEqual(results, ['ready_to_propose', 'needs_a_person', 'ready_to_propose', 'ready_to_propose']);
+    // A try that passed does not make up for what the Reviewer said.
+    const doubted = byId([reviewOf('fine', 'needs_a_person', ['z'])]);
+    assert.deepEqual([...applyTries(doubted, tries).values()], [...doubted.values()]);
+    const report = writeReport('x', lines, reviews, tries);
+    assert.match(report, /`ready_to_propose` 3, `needs_a_person` 1, `could_not_review` 0/);
+    assert.match(report, /`needs_a_person`\n {2}- The patch was tried in the project, and something new went wrong\n/);
+    assert.match(report, /A review is made by a model and can be wrong\. The project's own tests were run for 2 of 4 patches\./);
+  });
+
+  test('without tries the report stays as it was', () => {
+    const reviews = byId([reviewOf('fine', 'ready_to_propose', [])]);
+    const report = writeReport('x', lines, reviews);
+    assert.doesNotMatch(report, /\btry\b|\btries\b|on GitHub/i);
+    // Once about the reviews, and once for each of the five notes.
+    assert.equal(report.match(/The project's own tests were not run/g)!.length, 6);
+    assert.match(report, /- Before you use a patch, run the project's own tests\. The probes are about the packages, not about the patches\n/);
+    assert.match(report, /No project's own test suite was run, for any note\./);
+  });
+
   test('without reviews the report keeps its old sections and says nothing about them', () => {
     const report = writeReport('x', lines);
     const titles = ['What is proven', 'What needs you', 'What went wrong', 'What was not tested', 'The clock', 'Verdicts'];
@@ -278,6 +355,9 @@ test('saveReport builds the same report again from the log and the reviews', () 
     const log = new ReviewLog(join(realpathSync(root), 'runs/night'));
     log.add({ time: '2026-12-23T09:00:00.000Z', noteId: 'good', result: 'ready_to_propose', reasons: [], commit: null, facts: null, answers: null });
     assert.match(readFileSync(saveReport(root, 'night').file, 'utf8'), /Review of the patch: `ready_to_propose`/);
+    const tries = new TryLog(join(realpathSync(root), 'runs/night'));
+    tries.add({ time: '2026-12-23T10:00:00.000Z', noteId: 'good', result: 'failed', reasons: ['x'], job: null, commit: null, ours: null, report: null });
+    assert.match(readFileSync(saveReport(root, 'night').file, 'utf8'), /Try in the project: `failed`[\s\S]*Review of the patch: `needs_a_person`/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
