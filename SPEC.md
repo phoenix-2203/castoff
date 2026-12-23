@@ -16,7 +16,7 @@ A closed issue is only a hint. It proves nothing.
 
 - **Note:** a comment that ties a piece of code to a GitHub issue or pull request.
 - **Probe:** a tiny standalone Node script that shows the bug. Exit 0 = bug absent. Exit 1 = bug present. Exit 2 = could not tell. A probe that crashes, or ends without naming an exit code, counts as exit 2. It may need extra packages, each at an exact version that stays the same for the old and current runs.
-- **Old version:** the highest stable version published before the fix. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range.
+- **Old version:** the highest stable version published before the fix. **Current version:** the one the project uses. An exact version in its `package.json` counts. For a range such as `^1.2.3` it is the exact version in the project's lockfile. Without a readable lockfile it is the highest stable version the range allows, and the log and the report say that it came from the range. A package that no `package.json` names counts when the lockfile holds exactly one version of it, and the log and the report say so.
 
 ## Verdicts
 

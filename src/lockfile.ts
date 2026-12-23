@@ -6,14 +6,19 @@ export interface LockQuery {
   wanted: string;
 }
 
-type Reader = (text: string, query: LockQuery) => string | undefined;
+interface Reader {
+  /** The version that one package.json gets. */
+  one(text: string, query: LockQuery): string | undefined;
+  /** Every version of a package in the whole file. */
+  all(text: string, packageName: string): string[];
+}
 
 const READERS: Record<string, Reader> = {
-  'pnpm-lock.yaml': readPnpm,
-  'yarn.lock': readYarn,
-  'package-lock.json': readNpm,
-  'npm-shrinkwrap.json': readNpm,
-  'bun.lock': readBun,
+  'pnpm-lock.yaml': { one: readPnpm, all: listPnpm },
+  'yarn.lock': { one: readYarn, all: listYarn },
+  'package-lock.json': { one: readNpm, all: listNpm },
+  'npm-shrinkwrap.json': { one: readNpm, all: listNpm },
+  'bun.lock': { one: readBun, all: listBun },
 };
 
 /** The lockfiles that can be read, in the order they are tried. */
@@ -25,11 +30,24 @@ const DEPENDENCY_SECTIONS = new Set(['dependencies', 'devDependencies', 'optiona
 export function readLockedVersion(file: string, text: string, query: LockQuery): string | null {
   let version: string | undefined;
   try {
-    version = READERS[file]?.(text, query);
+    version = READERS[file]?.one(text, query);
   } catch {
     return null;
   }
-  return typeof version === 'string' && /^\d+\.\d+\.\d+/.test(version) ? version : null;
+  return typeof version === 'string' && isVersion(version) ? version : null;
+}
+
+/** The different versions from npm that a lockfile holds of one package, whoever asked for them. */
+export function listLockedVersions(file: string, text: string, packageName: string): string[] {
+  try {
+    return [...new Set(READERS[file]?.all(text, packageName).filter(isVersion))];
+  } catch {
+    return [];
+  }
+}
+
+function isVersion(text: string): boolean {
+  return /^\d+\.\d+\.\d+/.test(text);
 }
 
 /**
@@ -58,26 +76,56 @@ function readPnpm(text: string, { dir, packageName }: LockQuery): string | undef
   return undefined;
 }
 
-/** Both kinds of yarn.lock name each entry after everything that asked for it. */
+/** Its `packages` part has a line for each version, such as `jsdom@31.0.1:`, or `/jsdom/16.7.0_peers:` in old files. */
+function listPnpm(text: string, packageName: string): string[] {
+  // The last document is the one about the project.
+  const lines = text.split(/^---$/m).at(-1)!.split('\n');
+  const part = lines.slice(lines.indexOf('packages:') + 1);
+  const end = part.findIndex((line) => /^\S/.test(line));
+  return part.slice(0, end === -1 ? part.length : end).flatMap((line) => {
+    if (!/^ {2}\S/.test(line)) return [];
+    const key = line.trim().replaceAll("'", '').replace(/^\//, '').replace(/:$/, '');
+    if (!key.startsWith(`${packageName}@`) && !key.startsWith(`${packageName}/`)) return [];
+    return key.slice(packageName.length + 1).split(/[(_]/).slice(0, 1);
+  });
+}
+
 function readYarn(text: string, { packageName, wanted }: LockQuery): string | undefined {
   const names = new Set([`${packageName}@${wanted}`, `${packageName}@npm:${wanted}`]);
+  return yarnVersions(text, (entry) => names.has(entry))[0];
+}
+
+function listYarn(text: string, packageName: string): string[] {
+  return yarnVersions(text, (entry) => {
+    const range = entry.slice(entry.indexOf('@', 1) + 1).replace(/^npm:/, '');
+    // An alias, as in alias@npm:jsdom@^31.0.0, holds the package it stands for.
+    if (range.startsWith(`${packageName}@`)) return true;
+    return entry.startsWith(`${packageName}@`) && !/[@:/]/.test(range);
+  });
+}
+
+/** Both kinds of yarn.lock name each entry after everything that asked for it. */
+function yarnVersions(text: string, matches: (entry: string) => boolean): string[] {
+  const versions: string[] = [];
   let found = false;
   for (const line of text.split('\n')) {
     if (/^[^\s#]/.test(line)) {
       const askedBy = line.replaceAll('"', '').replace(/:$/, '').split(', ');
-      found = askedBy.some((name) => names.has(name));
+      found = askedBy.some(matches);
     } else if (found) {
       const version = /^ {2}version:? "?([^"\s]+)"?$/.exec(line);
-      if (version !== null) return version[1];
+      if (version !== null) versions.push(version[1]!);
     }
   }
-  return undefined;
+  return versions;
 }
 
 interface NpmLock {
   packages?: Record<string, { version?: string; name?: string; link?: boolean }>;
-  dependencies?: Record<string, { version?: string }>;
+  dependencies?: OldNpmPackages;
 }
+
+type OldNpmPackages = { [name: string]: { version?: string; dependencies?: OldNpmPackages } };
 
 function readNpm(text: string, { dir, packageName }: LockQuery): string | undefined {
   const lock = JSON.parse(text) as NpmLock;
@@ -94,14 +142,42 @@ function readNpm(text: string, { dir, packageName }: LockQuery): string | undefi
   return undefined;
 }
 
+function listNpm(text: string, packageName: string): string[] {
+  const lock = JSON.parse(text) as NpmLock;
+  if (lock.packages === undefined) return listOldNpm(lock.dependencies ?? {}, packageName);
+  const folder = 'node_modules/';
+  return Object.entries(lock.packages).flatMap(([path, { version, name, link }]) => {
+    // The rest are packages of the project itself.
+    if (version === undefined || link === true || !path.includes(folder)) return [];
+    const installed = name ?? path.slice(path.lastIndexOf(folder) + folder.length);
+    return installed === packageName ? [version] : [];
+  });
+}
+
+function listOldNpm(packages: OldNpmPackages, packageName: string): string[] {
+  return Object.entries(packages).flatMap(([name, { version, dependencies = {} }]) => [
+    ...(name === packageName && version !== undefined ? [version] : []),
+    ...listOldNpm(dependencies, packageName),
+  ]);
+}
+
 interface BunLock {
   workspaces: Record<string, { name?: string }>;
   packages: Record<string, [string, ...unknown[]]>;
 }
 
+/** It is JSON with a comma after the last item. */
+function parseBun(text: string): BunLock {
+  return JSON.parse(text.replace(/,(?=\s*[\]}])/g, '')) as BunLock;
+}
+
+function listBun(text: string, packageName: string): string[] {
+  const resolved = Object.values(parseBun(text).packages).map(([name]) => name);
+  return resolved.filter((name) => name.startsWith(`${packageName}@`)).map((name) => name.slice(packageName.length + 1));
+}
+
 function readBun(text: string, { dir, packageName }: LockQuery): string | undefined {
-  // It is JSON with a comma after the last item.
-  const lock = JSON.parse(text.replace(/,(?=\s*[\]}])/g, '')) as BunLock;
+  const lock = parseBun(text);
   const workspace = own(lock.workspaces, dir === '.' ? '' : dir)?.name;
   const [resolved] = own(lock.packages, `${workspace}/${packageName}`) ?? own(lock.packages, packageName) ?? [];
   return resolved?.startsWith(`${packageName}@`) ? resolved.slice(packageName.length + 1) : undefined;

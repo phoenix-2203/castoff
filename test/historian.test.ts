@@ -150,6 +150,24 @@ describe('readCurrentVersion', () => {
     assert.equal(await problem('toString'), 'no package.json above the file asks for toString');
   });
 
+  test('a package that no package.json names is read from the lockfile when there is one version of it', async () => {
+    const packages = ['vitest@4.0.0', 'ws@8.0.0', 'ws@7.0.0', 'beta@1.0.0-rc.1'].map((name) => `  ${name}:\n    dev: true\n`);
+    use({
+      gh: fakeGh({
+        'repos/o/r/contents/?ref=abc': listing('pnpm-lock.yaml'),
+        'repos/o/r/contents/pnpm-lock.yaml?ref=abc': `packages:\n${packages.join('')}`,
+      }),
+      npm,
+    });
+    const from = 'pnpm-lock.yaml (the only version there, no package.json asks for it)';
+    assert.deepEqual(await read('vitest'), { version: '4.0.0', from });
+    assert.deepEqual(await read('ws'), {
+      problem: 'no package.json above the file asks for ws, and pnpm-lock.yaml holds several versions: 8.0.0, 7.0.0',
+    });
+    assert.deepEqual(await read('beta'), { problem: `${from} holds beta 1.0.0-rc.1, which is a pre-release` });
+    assert.deepEqual(await read('toString'), { problem: 'no package.json above the file asks for toString' });
+  });
+
   test('waits when GitHub or npm is limited, instead of falling back', async () => {
     use({ gh: `console.error('gh: API rate limit exceeded (HTTP 403)'); process.exit(1);`, npm });
     await assert.rejects(read('react'), WaitError);

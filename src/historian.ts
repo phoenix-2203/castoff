@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { gh, ghJson } from './github.ts';
 import { assertPackageName, npmEnv } from './judge.ts';
-import { LOCKFILES, readLockedVersion } from './lockfile.ts';
+import { listLockedVersions, LOCKFILES, readLockedVersion } from './lockfile.ts';
 import { parseLink } from './notes.ts';
 import type { Note } from './notes.ts';
 import { run } from './process.ts';
@@ -82,7 +82,8 @@ export async function readSource(note: Pick<Note, 'repo' | 'path'>, signal?: Abo
 
 /**
  * The version the project uses, asked for by the nearest package.json that names the package: an exact version
- * there, else the one in the lockfile, else the highest stable one that the range allows.
+ * there, else the one in the lockfile, else the highest stable one that the range allows. For a package that no
+ * package.json names, it is the one in the lockfile when that holds a single version.
  */
 export async function readCurrentVersion(
   repo: string,
@@ -91,7 +92,10 @@ export async function readCurrentVersion(
   signal?: AbortSignal,
 ): Promise<CurrentVersion> {
   const manifest = manifests.find(({ wanted }) => Object.hasOwn(wanted, packageName));
-  if (manifest === undefined) return { problem: `no package.json above the file asks for ${packageName}` };
+  if (manifest === undefined) {
+    const nearest = dirname(manifests[0]?.path ?? 'package.json');
+    return pickOnlyVersion(await readLockfiles(repo, commit, nearest, signal), packageName);
+  }
   // yarn can write the range as npm:^1.2.3.
   const wanted = manifest.wanted[packageName]!.replace(/^npm:(?=[\d^~<>=*])/, '');
   const asked = `${manifest.path} asks for ${packageName} "${wanted}"`;
@@ -99,10 +103,9 @@ export async function readCurrentVersion(
   if (isExactStable(wanted)) return { version: wanted, from: manifest.path };
   if (/[:/]/.test(wanted) && !wanted.startsWith('catalog:')) return { problem: `${asked}, which is not a version from npm` };
 
-  const locked = await readLockfile(repo, commit, { manifestDir: dirname(manifest.path), packageName, wanted }, signal);
-  if (locked !== null) {
-    if (isExactStable(locked.version)) return locked;
-    return { problem: `${locked.from} holds ${packageName} ${locked.version}, which is a pre-release` };
+  for (const { file, from, dir, text } of await readLockfiles(repo, commit, dirname(manifest.path), signal)) {
+    const version = readLockedVersion(file, text, { dir, packageName, wanted });
+    if (version !== null) return stableOrProblem(packageName, version, from);
   }
 
   if (!isRange(wanted)) return { problem: `${asked}, and no readable lockfile says which version that is` };
@@ -111,26 +114,46 @@ export async function readCurrentVersion(
   return { version, from: `the range ${wanted || '*'} in ${manifest.path}` };
 }
 
-/** Looks in the nearest folder that has a lockfile, which is the one that counts for this package.json. */
-async function readLockfile(
-  repo: string,
-  commit: string,
-  { manifestDir, packageName, wanted }: { manifestDir: string; packageName: string; wanted: string },
-  signal: AbortSignal | undefined,
-): Promise<{ version: string; from: string } | null> {
-  for (const dir of foldersUpFrom(manifestDir)) {
-    const listing = await ghJson<{ name: string }[]>(contentsPath(repo, dir, commit), { signal, optional: true });
-    const names = new Set((listing ?? []).map(({ name }) => name));
-    const files = LOCKFILES.filter((file) => names.has(file));
-    for (const file of files) {
-      const from = join(dir, file);
-      const text = await gh(contentsPath(repo, from, commit), { signal, raw: true });
-      const version = readLockedVersion(file, text!, { dir: relative(dir, manifestDir) || '.', packageName, wanted });
-      if (version !== null) return { version, from };
-    }
-    if (files.length > 0) return null;
+function stableOrProblem(packageName: string, version: string, from: string): CurrentVersion {
+  if (isExactStable(version)) return { version, from };
+  return { problem: `${from} holds ${packageName} ${version}, which is a pre-release` };
+}
+
+/** With several versions, nothing says which one the code with the note gets. */
+function pickOnlyVersion(lockfiles: readonly Lockfile[], packageName: string): CurrentVersion {
+  const problem = `no package.json above the file asks for ${packageName}`;
+  for (const { file, from, text } of lockfiles) {
+    const versions = listLockedVersions(file, text, packageName);
+    if (versions.length > 1) return { problem: `${problem}, and ${from} holds several versions: ${versions.join(', ')}` };
+    if (versions.length === 1) return stableOrProblem(packageName, versions[0]!, `${from} (the only version there, no package.json asks for it)`);
   }
-  return null;
+  return { problem };
+}
+
+interface Lockfile {
+  /** Its name, which says what kind it is. */
+  file: string;
+  /** Its path in the project. */
+  from: string;
+  /** Folder of the package.json, seen from the lockfile. */
+  dir: string;
+  text: string;
+}
+
+/** The lockfiles in the nearest folder that has any, which are the ones that count for this package.json. */
+async function readLockfiles(repo: string, commit: string, manifestDir: string, signal: AbortSignal | undefined): Promise<Lockfile[]> {
+  for (const folder of foldersUpFrom(manifestDir)) {
+    const listing = await ghJson<{ name: string }[]>(contentsPath(repo, folder, commit), { signal, optional: true });
+    const names = new Set((listing ?? []).map(({ name }) => name));
+    const lockfiles: Lockfile[] = [];
+    for (const file of LOCKFILES.filter((name) => names.has(name))) {
+      const from = join(folder, file);
+      const text = (await gh(contentsPath(repo, from, commit), { signal, raw: true }))!;
+      lockfiles.push({ file, from, dir: relative(folder, manifestDir) || '.', text });
+    }
+    if (lockfiles.length > 0) return lockfiles;
+  }
+  return [];
 }
 
 /** The folder, then each one above it, up to the root of the project. */

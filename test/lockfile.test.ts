@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { readLockedVersion } from '../src/lockfile.ts';
+import { listLockedVersions, readLockedVersion } from '../src/lockfile.ts';
 
 const reader = (file: string, text: string) => (packageName: string, wanted: string, dir = '.') =>
   readLockedVersion(file, text, { dir, packageName, wanted });
@@ -175,7 +175,93 @@ test('bun.lock', () => {
   assert.equal(read('mine', 'workspace:*'), null);
 });
 
+describe('every version of a package', () => {
+  test('pnpm-lock.yaml, without what is about pnpm itself', () => {
+    const text = `---
+packages:
+
+  pnpm@12.26.0:
+    cpu: [arm64]
+
+---
+overrides:
+  jsdom@1.0.0: 2.0.0
+
+packages:
+
+  '@types/react@19.3.3':
+    peerDependencies:
+      jsdom@7.0.0: '*'
+
+  jsdom@30.1.3:
+    engines: {node: '>=20'}
+
+  jsdom@31.0.1:
+    engines: {node: '>=20'}
+
+  jsdom-global@3.0.2:
+    engines: {node: '>=20'}
+
+  forked@https://codeload.github.com/o/forked/tar.gz/abc:
+    version: 1.0.0
+
+snapshots:
+
+  jsdom@31.0.1(canvas@3.0.0): {}
+`;
+    const list = (name: string) => listLockedVersions('pnpm-lock.yaml', text, name);
+    assert.deepEqual(list('jsdom'), ['30.1.3', '31.0.1']);
+    assert.deepEqual(list('@types/react'), ['19.3.3']);
+    assert.deepEqual([list('pnpm'), list('forked'), list('react')], [[], [], []]);
+  });
+
+  test('older pnpm-lock.yaml, where the peers do not make another version', () => {
+    const v6 = `packages:\n\n  /jsdom@22.1.0:\n    dev: true\n\n  /jsdom@22.1.0(canvas@2.0.0):\n    dev: true\n`;
+    const v5 = `packages:\n\n  /@types/node/18.0.0:\n    dev: true\n\n  /jsdom/16.7.0_canvas@2.0.0:\n    dev: true\n`;
+    assert.deepEqual(listLockedVersions('pnpm-lock.yaml', v6, 'jsdom'), ['22.1.0']);
+    assert.deepEqual(listLockedVersions('pnpm-lock.yaml', v5, 'jsdom'), ['16.7.0']);
+    assert.deepEqual(listLockedVersions('pnpm-lock.yaml', v5, '@types/node'), ['18.0.0']);
+    assert.deepEqual(listLockedVersions('pnpm-lock.yaml', 'lockfileVersion: 5.4\n', 'jsdom'), []);
+  });
+
+  test('both kinds of yarn.lock, also behind an alias', () => {
+    const classic = `jsdom@^30.0.0, jsdom@^30.1.0:\n  version "30.1.3"\n\nnew-jsdom@npm:jsdom@^31.0.0:\n  version "31.0.1"\n\nws@npm:other@^1.0.0:\n  version "1.0.0"\n\n"forked@github:o/forked":\n  version "1.0.0"\n`;
+    const newer = `"jsdom@npm:^31.0.0":\n  version: 31.0.1\n\n"tools@workspace:tools":\n  version: 0.0.0-use.local\n`;
+    assert.deepEqual(listLockedVersions('yarn.lock', classic, 'jsdom'), ['30.1.3', '31.0.1']);
+    assert.deepEqual(listLockedVersions('yarn.lock', classic, 'ws'), []);
+    assert.deepEqual(listLockedVersions('yarn.lock', classic, 'forked'), []);
+    assert.deepEqual(listLockedVersions('yarn.lock', newer, 'jsdom'), ['31.0.1']);
+    assert.deepEqual(listLockedVersions('yarn.lock', newer, 'tools'), []);
+  });
+
+  test('package-lock.json, at any depth', () => {
+    const packages = {
+      '': { name: 'root', version: '1.0.0' },
+      'packages/a': { name: 'a', version: '1.0.0' },
+      'node_modules/a': { link: true },
+      'node_modules/semver': { version: '7.8.6' },
+      'node_modules/x/node_modules/semver': { version: '7.8.6' },
+      'node_modules/y/node_modules/semver': { version: '6.3.1' },
+      'node_modules/alias': { name: 'other', version: '2.0.0' },
+    };
+    const list = (name: string) => listLockedVersions('package-lock.json', JSON.stringify({ packages }), name);
+    assert.deepEqual(list('semver'), ['7.8.6', '6.3.1']);
+    assert.deepEqual([list('other'), list('alias'), list('a')], [['2.0.0'], [], []]);
+    const old = { dependencies: { x: { version: '1.0.0', dependencies: { semver: { version: '5.7.2' } } } } };
+    assert.deepEqual(listLockedVersions('package-lock.json', JSON.stringify(old), 'semver'), ['5.7.2']);
+  });
+
+  test('bun.lock', () => {
+    const text = `{ "packages": { "react": ["react@18.3.1", ""], "a/react": ["react@19.0.0", ""], "mine": ["mine@workspace:mine"], }, }`;
+    assert.deepEqual(listLockedVersions('bun.lock', text, 'react'), ['18.3.1', '19.0.0']);
+    assert.deepEqual(listLockedVersions('bun.lock', text, 'mine'), []);
+  });
+});
+
 test('a broken or unknown lockfile gives nothing', () => {
+  for (const file of ['package-lock.json', 'bun.lock', 'yarn.lock', 'pnpm-lock.yaml', 'Gemfile.lock']) {
+    assert.deepEqual(listLockedVersions(file, '<<<<<<< HEAD', 'semver'), [], file);
+  }
   assert.equal(reader('package-lock.json', '<<<<<<< HEAD')('semver', '^7.0.0'), null);
   assert.equal(reader('bun.lock', '{}')('semver', '^7.0.0'), null);
   assert.equal(reader('Gemfile.lock', 'semver')('semver', '^7.0.0'), null);
