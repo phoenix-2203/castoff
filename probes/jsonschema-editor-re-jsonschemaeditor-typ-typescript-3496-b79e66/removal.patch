@@ -1,0 +1,20 @@
+diff --git a/src/JsonSchemaEditor.types.ts b/src/JsonSchemaEditor.types.ts
+index 3a1304e..2bf7370 100644
+--- a/src/JsonSchemaEditor.types.ts
++++ b/src/JsonSchemaEditor.types.ts
+@@ -51,14 +51,11 @@ export type JSONSchema7Type =
+   | JSONSchema7Array
+   | null;
+ 
+-// Workaround for infinite type recursion
+ export interface JSONSchema7Object {
+   [key: string]: JSONSchema7Type;
+ }
+ 
+-// Workaround for infinite type recursion
+-// https://github.com/Microsoft/TypeScript/issues/3496#issuecomment-128553540
+-export interface JSONSchema7Array extends Array<JSONSchema7Type> {}
++export type JSONSchema7Array = JSONSchema7Type[];
+ 
+ /**
+  * Meta schema
