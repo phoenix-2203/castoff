@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { couldNotTell, sleep } from './probe-kit.mjs';
 
 // What mqtt sees inside a webpack bundle that runs in Node: __webpack_require__ is a function.
@@ -15,25 +15,25 @@ const mqttModule = await import('mqtt');
 const connect = mqttModule.connect ?? mqttModule.default?.connect;
 if (typeof connect !== 'function') couldNotTell('mqtt has no connect function');
 
-// Minimal MQTT-over-WebSocket broker: accept the upgrade, answer the first packet with CONNACK.
+// ws is a dependency of mqtt, so look it up from where mqtt is installed.
+function loadWs() {
+  try {
+    return createRequire(createRequire(import.meta.url).resolve('mqtt'))('ws');
+  } catch (error) {
+    return couldNotTell('could not load ws, which mqtt depends on', error);
+  }
+}
+
+// Minimal MQTT-over-WebSocket broker: ws does the handshake, the first packet is answered with CONNACK.
 let upgraded = false;
-const server = createServer();
-server.on('upgrade', (request, socket) => {
+const { Server: WebSocketServer } = loadWs();
+const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+server.on('connection', (socket) => {
   upgraded = true;
-  const accept = createHash('sha1')
-    .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-    .digest('base64');
   socket.on('error', () => {});
-  socket.once('data', () => socket.write(Buffer.from([0x82, 0x04, 0x20, 0x02, 0x00, 0x00])));
-  socket.write(
-    'HTTP/1.1 101 Switching Protocols\r\n' +
-      'Upgrade: websocket\r\n' +
-      'Connection: Upgrade\r\n' +
-      `Sec-WebSocket-Accept: ${accept}\r\n` +
-      `Sec-WebSocket-Protocol: ${request.headers['sec-websocket-protocol'] ?? 'mqtt'}\r\n\r\n`,
-  );
+  socket.once('message', () => socket.send(Buffer.from([0x20, 0x02, 0x00, 0x00])));
 });
-await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+await once(server, 'listening');
 
 let connected = false;
 const errors = [];
