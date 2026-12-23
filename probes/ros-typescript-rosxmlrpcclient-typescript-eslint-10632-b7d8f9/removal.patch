@@ -1,0 +1,24 @@
+diff --git a/packages/ros1/src/RosXmlRpcClient.ts b/packages/ros1/src/RosXmlRpcClient.ts
+index 40e1d2c..fa755b7 100644
+--- a/packages/ros1/src/RosXmlRpcClient.ts
++++ b/packages/ros1/src/RosXmlRpcClient.ts
+@@ -24,8 +24,7 @@ export class RosXmlRpcClient {
+ 
+     const [code, msg] = res;
+     if (typeof code !== "number" || typeof msg !== "string") {
+-      // workaround for https://github.com/typescript-eslint/typescript-eslint/issues/10632
+-      throw new Error(`Invalid code/msg, code="${code as string}", msg="${msg as string}"`);
++      throw new Error(`Invalid code/msg, code="${code}", msg="${msg}"`);
+     }
+     return res as RosXmlRpcResponse;
+   };
+@@ -44,8 +43,7 @@ export class RosXmlRpcClient {
+       } else {
+         const [code, msg] = entry;
+         if (typeof code !== "number" || typeof msg !== "string") {
+-          // workaround for https://github.com/typescript-eslint/typescript-eslint/issues/10632
+-          throw new Error(`Invalid code/msg, code="${code as string}", msg="${msg as string}"`);
++          throw new Error(`Invalid code/msg, code="${code}", msg="${msg}"`);
+         }
+         output.push(entry as RosXmlRpcResponse);
+       }
