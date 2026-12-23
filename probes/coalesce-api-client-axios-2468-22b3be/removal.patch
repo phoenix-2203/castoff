@@ -1,0 +1,22 @@
+diff --git a/src/coalesce-vue/src/api-client.ts b/src/coalesce-vue/src/api-client.ts
+index c1b20b4..2713c86 100644
+--- a/src/coalesce-vue/src/api-client.ts
++++ b/src/coalesce-vue/src/api-client.ts
+@@ -2587,16 +2587,7 @@ export class ItemApiStateWithArgs<
+     }, false)[1][0].request;
+ 
+     if (!request) return null;
+-    let url = AxiosClient.getUri(request);
+-
+-    // Workaround for https://github.com/axios/axios/issues/2468.
+-    // Prepend the baseURL if not already present
+-    // (It might be present e.g. if the above issue gets fixed).
+-    const baseURL = AxiosClient.defaults.baseURL;
+-    if (baseURL && !url.startsWith(baseURL)) {
+-      url = baseURL.replace(/\/+$/, "") + url;
+-    }
+-    return url;
++    return AxiosClient.getUri(request);
+   }
+ 
+   constructor(
