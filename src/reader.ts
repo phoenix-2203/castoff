@@ -89,18 +89,27 @@ function excerpt(text: string, note: Note): string {
     .join('\n\n[...]\n\n');
 }
 
+/** As in react@17, @scope/name@^1.2.3 or react@18.x. A tag such as react@latest is not a version. */
+const ENDS_IN_VERSION = /^(.+)@[~^]?v?\d+(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?$/;
+
+function withoutVersion(name: string): string {
+  return ENDS_IN_VERSION.exec(name)?.[1] ?? name;
+}
+
 /** Checks the Reader's answer. A model wrote it, so nothing in it is taken on trust. */
 export function parseReading(answer: string): Reading {
   const bad = (what: string) => new Error(`the Reader gave a bad answer (${what}): ${answer.slice(0, 500)}`);
   const value = readJsonAnswer(answer);
   if (value === null) throw bad('not JSON');
 
-  const { link, packageName, extraPackages, bug, cannotTest } = value;
+  const { link, packageName: named, extraPackages: extras, bug, cannotTest } = value;
   if (link !== 'workaround' && link !== 'mention' && link !== 'own_change') throw bad('link');
   if (typeof bug !== 'string') throw bad('bug');
   if (cannotTest !== null && (typeof cannotTest !== 'string' || cannotTest.trim() === '')) throw bad('cannotTest');
-  if (packageName !== null && typeof packageName !== 'string') throw bad('packageName');
-  if (!Array.isArray(extraPackages) || !extraPackages.every((name) => typeof name === 'string')) throw bad('extraPackages');
+  if (named !== null && typeof named !== 'string') throw bad('packageName');
+  if (!Array.isArray(extras) || !extras.every((name) => typeof name === 'string')) throw bad('extraPackages');
+  const packageName = named === null ? null : withoutVersion(named);
+  const extraPackages = extras.map(withoutVersion);
 
   if (link === 'workaround' && cannotTest === null) {
     if (packageName === null) throw bad('packageName');

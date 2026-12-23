@@ -54,6 +54,16 @@ describe('parseReading', () => {
     assert.deepEqual(parse({ extraPackages: ['react-dom', 'jsdom', 'react-dom'] }).extraPackages, ['react-dom']);
   });
 
+  test('takes the version off a name that ends in one', () => {
+    for (const name of ['react@17', 'react@17.0.2', 'react@^17.0.0', 'react@~17.0', 'react@18.x', 'react@v17', 'react@19.0.0-rc.1']) {
+      assert.equal(parse({ packageName: name }).packageName, 'react', name);
+    }
+    assert.equal(parse({ packageName: '@scope/name@1.2.3' }).packageName, '@scope/name');
+    assert.equal(parse({ packageName: '@scope/name' }).packageName, '@scope/name');
+    const { packageName, extraPackages } = parse({ packageName: 'react@17', extraPackages: ['react-dom@17', 'react', 'react-dom'] });
+    assert.deepEqual([packageName, extraPackages], ['react', ['react-dom']]);
+  });
+
   test('needs no package when there is nothing to test', () => {
     assert.equal(parse({ link: 'mention', packageName: null, bug: '' }).link, 'mention');
     assert.equal(parse({ packageName: null, cannotTest: 'needs a browser' }).cannotTest, 'needs a browser');
@@ -65,6 +75,9 @@ describe('parseReading', () => {
     assert.throws(() => parse({ link: 'healed' }), /\(link\)/);
     assert.throws(() => parse({ packageName: null }), /\(packageName\)/);
     assert.throws(() => parse({ packageName: 'git+https://evil' }), /not an npm package name/);
+    for (const name of ['react@latest', 'react@', '@17', 'react 17', 'git+https://evil@1.0.0', '../evil@1', 'react@17@18']) {
+      assert.throws(() => parse({ packageName: name }), /not an npm package name/, name);
+    }
     assert.throws(() => parse({ extraPackages: ['../evil'] }), /not an npm package name/);
     assert.throws(() => parse({ extraPackages: 'react' }), /\(extraPackages\)/);
     assert.throws(() => parse({ bug: ' ' }), /\(bug\)/);
